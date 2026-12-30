@@ -6,6 +6,9 @@ Soroban smart contracts; this app is the management interface on top of them.
 
 > **Testnet software.** The StellarSafe contracts have not completed an independent security review.
 > The app refuses to run against mainnet unless `NEXT_PUBLIC_ALLOW_MAINNET=true` is set.
+>
+> **Only demo mode works today.** Live mode does not match the current `stellarsafe-contracts` treasury yet.
+> See the [changelog](CHANGELOG.md).
 
 ## Quick start
 
@@ -24,7 +27,7 @@ payment through propose → approve → approve → execute. Open two tabs to ac
 | Route                          | Screen                                                        |
 | ------------------------------ | ------------------------------------------------------------- |
 | `/`, `/docs/*`                 | Landing page and documentation                                |
-| `/connect`                     | Connect wallet (Freighter, or demo personas)                  |
+| `/connect`                     | Connect wallet (Freighter, Albedo, or demo personas)          |
 | `/treasuries`, `/new`, `/join` | Your treasuries, create (4-step wizard), join by contract id  |
 | `/t/:id`                       | Overview: balances, open proposals, budgets, policy, activity |
 | `/t/:id/members`               | Members and on-chain roles                                    |
