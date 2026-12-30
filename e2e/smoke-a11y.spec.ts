@@ -14,6 +14,31 @@ async function scan(page: Page) {
   return new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
 }
 
+test("treasury screens fit a 375 px phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto("/connect");
+  await page.getByRole("button", { name: /Ada Okafor/ }).click();
+  await page.waitForURL("**/treasuries");
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.waitForURL(/\/t\/C/);
+  const base = page.url();
+  for (const sub of [
+    "",
+    "/proposals",
+    "/proposals/new",
+    "/members",
+    "/policies",
+    "/transactions",
+    "/activity",
+    "/settings",
+  ]) {
+    await page.goto(base + sub);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide, sub || "/").toBeLessThanOrEqual(375);
+  }
+});
+
 for (const path of PUBLIC) {
   test(`smoke + a11y: ${path}`, async ({ page }) => {
     await page.goto(path);
@@ -30,19 +55,29 @@ test("smoke + a11y: treasury screens", async ({ page }) => {
   await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
   await page.waitForURL(/\/t\/C/);
   const base = page.url();
+  const proposals = await page.evaluate(() => {
+    const data = JSON.parse(window.localStorage.getItem("stellarsafe:demo")!);
+    const [first] = Object.values<{ state: { proposals: unknown } }>(data.treasuries);
+    return Object.keys(first.state.proposals as object).length;
+  });
+  // The newest sample proposals: one of each situation.
+  const details = Array.from({ length: 8 }, (_, i) => `/proposals/${proposals - 1 - i}`);
   for (const sub of [
     "",
     "/proposals",
     "/proposals/new",
     "/members",
     "/policies",
-    "/policies/edit",
     "/transactions",
     "/activity",
     "/settings",
+    ...details,
   ]) {
     await page.goto(base + sub);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // Nothing may be wider than the screen.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `${sub || "/"} is ${overflow}px too wide`).toBeLessThanOrEqual(0);
     const results = await scan(page);
     expect(
       results.violations.map(

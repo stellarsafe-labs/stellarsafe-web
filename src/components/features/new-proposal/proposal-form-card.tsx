@@ -5,21 +5,31 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { formatAmount } from "@/lib/domain/amount";
-import type { OnChainTreasuryState } from "@/lib/domain/types";
+import type { TreasuryView } from "@/lib/contract/gateway";
 import { shortAddress } from "@/lib/stellar/address";
-import type { ProposalFormValues } from "./schema";
+import { money, plural, tokenSymbol } from "@/lib/treasury/describe";
+import type { Names } from "@/lib/treasury/labels";
+import type { PaymentValues } from "./schema";
 
 interface Props {
-  form: UseFormReturn<ProposalFormValues>;
-  state: OnChainTreasuryState;
+  form: UseFormReturn<PaymentValues>;
+  view: TreasuryView;
+  names: Names;
+  /** Token chosen now. */
+  token: string;
+  /** Choices for how many days it stays open. */
+  days: number[];
+  /** Whether other members will see the title and description. */
+  textShared: boolean;
   formId: string;
   onSubmit: React.FormEventHandler<HTMLFormElement>;
   className?: string;
 }
 
-export function ProposalFormCard({ form, state, formId, onSubmit, className }: Props) {
-  const { policy, managedAsset: asset } = state;
+export function ProposalFormCard({ form, view, names, token, days, textShared, formId, onSubmit, className }: Props) {
+  const budgets = view.budgets.filter((b) => b.token === token);
+  // Only offer a closed list when we know it is the whole list.
+  const pickRecipient = view.config.allowlistEnabled && view.listsComplete;
   return (
     <Card className={className}>
       <CardContent>
@@ -33,7 +43,7 @@ export function ProposalFormCard({ form, state, formId, onSubmit, className }: P
                   <FieldLabel htmlFor="title">Title</FieldLabel>
                   <Input
                     id="title"
-                    placeholder="e.g. Cloud infrastructure — November"
+                    placeholder="e.g. Roof repair, second invoice"
                     aria-invalid={fieldState.invalid}
                     {...field}
                   />
@@ -42,13 +52,44 @@ export function ProposalFormCard({ form, state, formId, onSubmit, className }: P
               )}
             />
 
+            {view.assets.length > 1 && (
+              <Controller
+                name="token"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="token">Pay in</FieldLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={(v) => {
+                        field.onChange(v);
+                        // Budgets belong to one token.
+                        form.resetField("department");
+                      }}
+                    >
+                      <SelectTrigger id="token" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {view.assets.map((a) => (
+                          <SelectItem key={a.token} value={a.token}>
+                            {tokenSymbol(view, a.token)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+            )}
+
             <Controller
               name="recipient"
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid || undefined}>
                   <FieldLabel htmlFor="recipient">Recipient</FieldLabel>
-                  {policy.allowlistEnabled ? (
+                  {pickRecipient ? (
                     <Select
                       value={field.value}
                       onValueChange={(v) => {
@@ -57,32 +98,44 @@ export function ProposalFormCard({ form, state, formId, onSubmit, className }: P
                       }}
                     >
                       <SelectTrigger id="recipient" className="w-full" aria-invalid={fieldState.invalid}>
-                        <SelectValue placeholder="Choose an allowlisted recipient" />
+                        <SelectValue placeholder="Choose who to pay" />
                       </SelectTrigger>
                       <SelectContent>
-                        {policy.allowlist.map((a) => (
-                          <SelectItem key={a.address} value={a.address}>
-                            {a.label}
-                            <span className="text-muted-foreground font-mono text-xs">{shortAddress(a.address)}</span>
+                        {view.recipients.map((a) => (
+                          <SelectItem key={a} value={a}>
+                            {names.known(a)}
+                            <span className="text-muted-foreground font-mono text-xs">{shortAddress(a)}</span>
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   ) : (
-                    <Input
-                      id="recipient"
-                      placeholder="G… or C…"
-                      className="font-mono"
-                      spellCheck={false}
-                      autoComplete="off"
-                      aria-invalid={fieldState.invalid}
-                      {...field}
-                    />
+                    <>
+                      <Input
+                        id="recipient"
+                        list="known-recipients"
+                        placeholder="G… or C…"
+                        className="font-mono"
+                        spellCheck={false}
+                        autoComplete="off"
+                        aria-invalid={fieldState.invalid}
+                        {...field}
+                      />
+                      <datalist id="known-recipients">
+                        {view.recipients.map((a) => (
+                          <option key={a} value={a}>
+                            {names.known(a)}
+                          </option>
+                        ))}
+                      </datalist>
+                    </>
                   )}
                   <FieldDescription>
-                    {policy.allowlistEnabled
-                      ? "The policy only allows payments to allowlisted addresses. Admins can add recipients in Spending policy."
-                      : "Double-check the address. Payments on Stellar are irreversible."}
+                    {pickRecipient
+                      ? "Only approved recipients can be paid. To add one, propose a rule change."
+                      : view.config.allowlistEnabled
+                        ? "This treasury only pays approved recipients. Check the whole address: a payment can't be undone."
+                        : "Check the whole address. A payment on Stellar can't be undone."}
                   </FieldDescription>
                   <FieldError errors={[fieldState.error]} />
                 </Field>
@@ -106,7 +159,7 @@ export function ProposalFormCard({ form, state, formId, onSubmit, className }: P
                         {...field}
                       />
                       <InputGroupAddon align="inline-end">
-                        <InputGroupText>{asset.code}</InputGroupText>
+                        <InputGroupText>{tokenSymbol(view, token)}</InputGroupText>
                       </InputGroupAddon>
                     </InputGroup>
                     <FieldError errors={[fieldState.error]} />
@@ -114,35 +167,36 @@ export function ProposalFormCard({ form, state, formId, onSubmit, className }: P
                 )}
               />
               <Controller
-                name="departmentId"
+                name="department"
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid || undefined}>
                     <FieldLabel htmlFor="department">Budget</FieldLabel>
-                    <Select
-                      value={field.value}
-                      onValueChange={(v) => {
-                        field.onChange(v);
-                        field.onBlur();
-                      }}
-                    >
-                      <SelectTrigger id="department" className="w-full" aria-invalid={fieldState.invalid}>
-                        <SelectValue placeholder="Department" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {policy.departments.map((d) => {
-                          const left = d.monthlyLimit - (state.periodSpend[d.id] ?? 0n);
-                          return (
-                            <SelectItem key={d.id} value={d.id}>
-                              {d.name}
+                    {budgets.length > 0 ? (
+                      <Select
+                        value={field.value}
+                        onValueChange={(v) => {
+                          field.onChange(v);
+                          field.onBlur();
+                        }}
+                      >
+                        <SelectTrigger id="department" className="w-full" aria-invalid={fieldState.invalid}>
+                          <SelectValue placeholder="Choose a budget" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {budgets.map((b) => (
+                            <SelectItem key={b.department} value={String(b.department)}>
+                              {names.department(b.department)}
                               <span className="text-muted-foreground tabular text-xs">
-                                {formatAmount(left > 0n ? left : 0n, { decimals: asset.decimals, maxFraction: 0 })} left
+                                {money(view, b.token, b.remaining)} left
                               </span>
                             </SelectItem>
-                          );
-                        })}
-                      </SelectContent>
-                    </Select>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input id="department" inputMode="numeric" placeholder="Budget number" {...field} />
+                    )}
                     <FieldError errors={[fieldState.error]} />
                   </Field>
                 )}
@@ -160,12 +214,38 @@ export function ProposalFormCard({ form, state, formId, onSubmit, className }: P
                   <Textarea
                     id="description"
                     rows={4}
-                    placeholder="Invoice number, context for approvers…"
+                    placeholder="Invoice number, what it is for…"
                     aria-invalid={fieldState.invalid}
                     {...field}
                   />
-                  <FieldDescription>Stored off-chain; its hash is anchored in the on-chain proposal.</FieldDescription>
+                  <FieldDescription>
+                    {textShared
+                      ? "Members see this when they decide. Don't put anything secret in it."
+                      : "The title and description stay in this browser, because this site has no server to share them. Members see the amount, recipient and budget, so tell them what it is for."}
+                  </FieldDescription>
                   <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
+            <Controller
+              name="days"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <FieldLabel htmlFor="days">Time to approve and pay</FieldLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="days" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {days.map((d) => (
+                        <SelectItem key={d} value={String(d)}>
+                          {plural(d, "day")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>After this it closes, and you would need a new proposal.</FieldDescription>
                 </Field>
               )}
             />

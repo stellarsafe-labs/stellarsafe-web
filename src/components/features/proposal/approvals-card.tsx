@@ -1,84 +1,61 @@
 import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { Address } from "@/components/shared/address";
-import { findMember } from "@/lib/domain/policy";
-import type { OnChainApproval, OnChainTreasuryState } from "@/lib/domain/types";
-import { fmtRelative } from "@/lib/format";
-import type { EvaluatedProposal } from "@/lib/query/use-evaluated-proposals";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import type { TreasuryView } from "@/lib/contract/gateway";
+import type { ProposalItem } from "@/lib/query/hooks";
+import type { Names } from "@/lib/treasury/labels";
+import { approvers } from "@/lib/treasury/permissions";
 
 interface Props {
-  treasuryId: string;
-  item: EvaluatedProposal;
-  state: OnChainTreasuryState;
-  label: (address: string) => string;
+  item: ProposalItem;
+  view: TreasuryView;
+  names: Names;
 }
 
-/** Why an approval no longer counts, mirroring countValidApprovals in domain/policy. */
-export function invalidApprovalReason(state: OnChainTreasuryState, a: OnChainApproval): string {
-  const member = findMember(state, a.approver);
-  if (!member) return "member removed";
-  if (!member.roles.includes("approver")) return "approver role revoked";
-  if (a.policyVersion !== state.policy.version) return `given under policy v${a.policyVersion}`;
-  return "self-approval";
-}
+const KINDS = {
+  approved: { icon: CircleCheck, tone: "text-success", text: "Approved" },
+  lost: { icon: CircleX, tone: "text-warning", text: "No longer counts" },
+  open: { icon: CircleDashed, tone: "text-muted-foreground", text: "Hasn't approved" },
+};
 
-export function ApprovalsCard({ item, state, label }: Omit<Props, "treasuryId">) {
-  const { proposal: p, evaluation: ev } = item;
-  const isOpen = p.status === "pending";
-  const notYet = state.members.filter(
-    (m) =>
-      m.roles.includes("approver") &&
-      (state.policy.allowSelfApproval || m.address !== p.proposer) &&
-      !p.approvals.some((a) => a.approver === m.address),
-  );
+export function ApprovalsCard({ item, view, names }: Props) {
+  const { proposal, status } = item;
+  const { counted, lost, remaining } = approvers(item, view);
+  const rows: { address: string; kind: keyof typeof KINDS }[] = status.open
+    ? [
+        ...counted.map((address) => ({ address, kind: "approved" as const })),
+        ...lost.map((address) => ({ address, kind: "lost" as const })),
+        ...remaining.filter((a) => !lost.includes(a)).map((address) => ({ address, kind: "open" as const })),
+      ]
+    : proposal.approvals.map((a) => ({ address: a.approver, kind: "approved" as const }));
+
   return (
     <Card className="h-fit">
       <CardHeader>
-        <CardTitle>Approvals</CardTitle>
-        <CardDescription>
-          {ev.validApprovers.length} of {ev.required} required
-        </CardDescription>
+        <CardTitle>Who approved</CardTitle>
+        {status.open && status.required !== undefined && (
+          <CardDescription>
+            {status.approvals} of {status.required} needed
+          </CardDescription>
+        )}
       </CardHeader>
-      <CardContent className="space-y-4">
-        <Progress
-          value={Math.min(100, (ev.validApprovers.length / ev.required) * 100)}
-          aria-label={`${ev.validApprovers.length} of ${ev.required} approvals`}
-        />
-        <ol className="space-y-3">
-          {p.approvals.map((a) => {
-            const valid = ev.validApprovers.includes(a.approver);
-            const reason = valid ? "" : invalidApprovalReason(state, a);
-            return (
-              <li key={a.approver} className="flex items-start gap-2 text-sm">
-                {valid ? (
-                  <CircleCheck className="text-success mt-1 size-4 shrink-0" aria-label="Valid approval" />
-                ) : (
-                  <CircleX
-                    className="text-muted-foreground mt-1 size-4 shrink-0"
-                    aria-label="Approval no longer counts"
-                  />
-                )}
-                <div className="min-w-0">
-                  <Address address={a.approver} label={label(a.approver)} copy={false} link={false} />
-                  <p className="text-muted-foreground text-xs">
-                    {fmtRelative(a.at)}
-                    {!valid && isOpen && <> · doesn&apos;t count ({reason})</>}
-                  </p>
-                </div>
-              </li>
-            );
-          })}
-          {isOpen &&
-            notYet.map((m) => (
-              <li key={m.address} className="text-muted-foreground flex items-start gap-2 text-sm">
-                <CircleDashed className="mt-1 size-4 shrink-0" aria-label="Not yet approved" />
-                <Address address={m.address} label={label(m.address)} copy={false} link={false} />
-              </li>
-            ))}
-        </ol>
-        {!state.policy.allowSelfApproval && (
-          <p className="text-muted-foreground text-xs">The proposer cannot approve their own payment.</p>
+      <CardContent>
+        {rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Nobody.</p>
+        ) : (
+          <ul className="space-y-3">
+            {rows.map(({ address, kind }) => {
+              const { icon: Icon, tone, text } = KINDS[kind];
+              return (
+                <li key={address} className="flex items-center justify-between gap-2">
+                  <Address address={address} label={names.known(address)} avatar copy={false} link={false} />
+                  <span className={`flex shrink-0 items-center gap-1 text-xs ${tone}`}>
+                    <Icon className="size-4" aria-hidden /> {text}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </CardContent>
     </Card>

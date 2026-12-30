@@ -11,15 +11,16 @@ import {
   describeContractError,
   isStellarSafeError,
 } from "@stellarsafe/sdk";
-import type {
-  PreparedWrite,
-  ProposalView,
-  SignTransaction,
-  SubmitStage,
-  TokenInfo,
-  TreasuryBudget,
-  TreasuryGateway,
-  TreasuryView,
+import {
+  type PreparedWrite,
+  type ProposalView,
+  type SignTransaction,
+  type SubmitStage,
+  type TokenInfo,
+  type TreasuryBudget,
+  type TreasuryGateway,
+  TreasuryNotFoundError,
+  type TreasuryView,
 } from "./gateway";
 import { CONTRACT_RELEASE } from "./release";
 
@@ -61,7 +62,7 @@ export class LiveGateway implements TreasuryGateway {
     const { client, tokens, listEntries } = this.options;
     const treasury = client.treasury(id);
     const [snapshot, listed, time] = await Promise.all([
-      treasury.assertCompatible().then(() => treasury.getSnapshot()),
+      this.checkExists(treasury, id).then(() => treasury.getSnapshot()),
       // The treasury must stay usable while the API is down.
       listEntries?.(id).catch(() => undefined),
       client.getLedgerTime(),
@@ -147,6 +148,16 @@ export class LiveGateway implements TreasuryGateway {
 
   deposit(id: Address, from: Address, token: Address, amount: bigint) {
     return this.prepare(from, () => this.options.client.treasury(id).deposit({ from, token, amount }));
+  }
+
+  /** Reading the storage version only fails when there is no treasury contract to read it from. */
+  private async checkExists(treasury: TreasuryClient, id: Address) {
+    try {
+      await treasury.assertCompatible();
+    } catch (error) {
+      if (isStellarSafeError(error) && error.code === "SIMULATION_FAILED") throw new TreasuryNotFoundError(id);
+      throw error;
+    }
   }
 
   /** Closed proposals can't change, so only open ones need another call. */

@@ -4,14 +4,12 @@ import { ShieldCheck } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isDemo } from "@/lib/config";
 import { network } from "@/lib/stellar/network";
-import { fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
- * Provenance marker for values read from the contract. Makes it explicit
- * which numbers are authoritative and how fresh they are.
+ * Marks values read from the contract, and says how fresh they are.
  */
-export function ChainBadge({ ledger, readAt, className }: { ledger?: number; readAt?: number; className?: string }) {
+export function ChainBadge({ ledger, className }: { ledger?: number; className?: string }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -29,8 +27,8 @@ export function ChainBadge({ ledger, readAt, className }: { ledger?: number; rea
       </TooltipTrigger>
       <TooltipContent className="max-w-xs">
         Read directly from the treasury contract on {isDemo ? "the demo network" : network.label}
-        {ledger !== undefined && <> at ledger {ledger.toLocaleString()}</>}
-        {readAt && <> ({fmtRelative(readAt)})</>}. This is the authoritative state — the API cannot change it.
+        {ledger !== undefined && <> at ledger {ledger.toLocaleString()}</>}. Nobody can change it except through the
+        contract.
       </TooltipContent>
     </Tooltip>
   );

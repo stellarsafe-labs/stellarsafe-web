@@ -32,7 +32,7 @@ export function ConnectView() {
         </h1>
         <p className="text-muted-foreground text-pretty">
           {isDemo
-            ? "Pick a persona to explore a live-feeling treasury with approvals, budgets and an audit trail. Everything runs locally in your browser."
+            ? "Pick a person and try a sample treasury with approvals, budgets and a full history. Everything runs in your browser."
             : `StellarSafe works with your existing wallet on ${network.label}. Your keys stay in your wallet.`}
         </p>
         <ul className="space-y-4 text-sm">
@@ -65,10 +65,10 @@ export function ConnectView() {
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>{isDemo ? "Choose a demo identity" : "Choose a wallet"}</CardTitle>
+          <CardTitle>{isDemo ? "Who do you want to be?" : "Choose a wallet"}</CardTitle>
           <CardDescription>
             {isDemo
-              ? "You can switch personas any time from the wallet menu."
+              ? "You can switch any time from the menu at the top right."
               : "More wallets can be added through the adapter interface."}
           </CardDescription>
         </CardHeader>

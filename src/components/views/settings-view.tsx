@@ -1,110 +1,99 @@
 "use client";
 
 import { useState } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { z } from "zod";
+import { Address } from "@/components/shared/address";
+import { CopyButton } from "@/components/shared/copy-button";
+import { PageHeader } from "@/components/shared/page-header";
+import { QueryError } from "@/components/shared/query-error";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { PageHeader } from "@/components/shared/page-header";
-import { Address } from "@/components/shared/address";
-import { getDataSource } from "@/lib/data";
-import { can } from "@/lib/domain/policy";
-import type { NotificationPreferences, TreasuryMetadata } from "@/lib/domain/types";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { type NewSubscription, api } from "@/lib/api/client";
+import { getSession } from "@/lib/api/session";
 import { config, isDemo } from "@/lib/config";
+import { CONTRACT_RELEASE } from "@/lib/contract/release";
+import { qk, useMe, useRefreshTreasury, useTreasury, useTreasuryId, useTreasuryInfo } from "@/lib/query/hooks";
 import { network } from "@/lib/stellar/network";
-import { fmtDateTime } from "@/lib/format";
-import {
-  qk,
-  useMe,
-  useNotificationPrefs,
-  useTreasuryId,
-  useTreasuryMetadata,
-  useTreasuryState,
-} from "@/lib/query/hooks";
+import { getBackend } from "@/lib/treasury/backend";
+import { tokenSymbol } from "@/lib/treasury/describe";
+import type { TreasuryInfo } from "@/lib/treasury/records";
+import { errorText } from "@/lib/treasury/status";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
-const generalSchema = z.object({
-  name: z.string().trim().min(2, "Name is too short").max(60),
+const infoSchema = z.object({
+  name: z.string().trim().min(2, "Enter at least 2 characters").max(60, "Keep it under 60 characters"),
   description: z.string().trim().max(280, "Keep it under 280 characters"),
 });
+type InfoValues = z.infer<typeof infoSchema>;
 
-function GeneralSettings({ meta, editable }: { meta: TreasuryMetadata; editable: boolean }) {
+function InfoSettings({ info, editable }: { info: TreasuryInfo; editable: boolean }) {
   const id = useTreasuryId();
-  const queryClient = useQueryClient();
-  const { address, ensureApiSession } = useWallet();
-  const form = useForm<z.infer<typeof generalSchema>>({
-    resolver: zodResolver(generalSchema),
-    defaultValues: { name: meta.name, description: meta.description ?? "" },
+  const refresh = useRefreshTreasury();
+  const { ensureApiSession } = useWallet();
+  const form = useForm<InfoValues>({
+    resolver: zodResolver(infoSchema),
+    defaultValues: { name: info.name ?? "", description: info.description ?? "" },
   });
+  const { errors, isSubmitting, isDirty } = form.formState;
 
-  const onSubmit = async (v: z.infer<typeof generalSchema>) => {
+  const onSubmit = async (v: InfoValues) => {
     try {
       await ensureApiSession();
-      await getDataSource().updateTreasuryMetadata(
-        id,
-        { name: v.name, description: v.description || undefined },
-        address!,
-      );
-      await queryClient.invalidateQueries({ queryKey: qk.metadata(id) });
-      await queryClient.invalidateQueries({ queryKey: ["account"] });
+      await getBackend().records.saveInfo(id, { name: v.name, description: v.description || undefined });
+      await refresh(id);
       form.reset(v);
-      toast.success("Treasury details saved");
+      toast.success("Saved");
     } catch (e) {
-      toast.error("Couldn't save", { description: e instanceof Error ? e.message : undefined });
+      toast.error("Couldn't save", { description: errorText(e) });
     }
   };
 
   return (
     <Card>
-      <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
+      <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="contents">
         <CardHeader>
-          <CardTitle>General</CardTitle>
+          <CardTitle>Name</CardTitle>
           <CardDescription>
-            Display details stored by the StellarSafe API. They don&apos;t affect on-chain behavior.
+            {getBackend().records.shared
+              ? "Shown to all members. It doesn't change how the treasury works."
+              : "Only you see this, in this browser. It doesn't change how the treasury works."}
           </CardDescription>
         </CardHeader>
-        <CardContent className="py-6">
+        <CardContent>
           <FieldGroup>
-            <Controller
-              name="name"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid || undefined}>
-                  <FieldLabel htmlFor="t-name">Treasury name</FieldLabel>
-                  <Input id="t-name" disabled={!editable} aria-invalid={fieldState.invalid} {...field} />
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
-              )}
-            />
-            <Controller
-              name="description"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid || undefined}>
-                  <FieldLabel htmlFor="t-desc">Description</FieldLabel>
-                  <Textarea id="t-desc" rows={3} disabled={!editable} aria-invalid={fieldState.invalid} {...field} />
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
-              )}
-            />
+            <Field data-invalid={!!errors.name || undefined}>
+              <FieldLabel htmlFor="t-name">Treasury name</FieldLabel>
+              <Input id="t-name" disabled={!editable} aria-invalid={!!errors.name} {...form.register("name")} />
+              <FieldError errors={[errors.name]} />
+            </Field>
+            <Field data-invalid={!!errors.description || undefined}>
+              <FieldLabel htmlFor="t-desc">Description</FieldLabel>
+              <Textarea
+                id="t-desc"
+                rows={3}
+                disabled={!editable}
+                aria-invalid={!!errors.description}
+                {...form.register("description")}
+              />
+              <FieldError errors={[errors.description]} />
+            </Field>
           </FieldGroup>
         </CardContent>
-        <CardFooter className="justify-between border-t">
-          <p className="text-muted-foreground text-xs">
-            {editable ? "Admins can edit these details." : "Only admins can edit these details."}
-          </p>
-          <Button type="submit" disabled={!editable || !form.formState.isDirty || form.formState.isSubmitting}>
-            {form.formState.isSubmitting && <Loader2 className="animate-spin" aria-hidden />}
-            Save
+        <CardFooter className="justify-between gap-4 border-t">
+          <p className="text-muted-foreground text-xs">{!editable && "Only members can change this."}</p>
+          <Button type="submit" disabled={!editable || !isDirty || isSubmitting}>
+            {isSubmitting && <Loader2 className="animate-spin" aria-hidden />} Save
           </Button>
         </CardFooter>
       </form>
@@ -112,100 +101,156 @@ function GeneralSettings({ meta, editable }: { meta: TreasuryMetadata; editable:
   );
 }
 
-const EVENT_LABELS: Record<keyof NotificationPreferences["events"], { title: string; desc: string }> = {
-  approvalRequested: { title: "Approval requested", desc: "A proposal needs your approval." },
-  proposalExecuted: { title: "Payment executed", desc: "A payment left the treasury." },
-  policyChanged: { title: "Policy changed", desc: "A new policy version was published." },
-  memberChanged: { title: "Membership changed", desc: "Members or roles were added, changed or removed." },
+/** What a member can be told about, and the API's names for it. */
+const TOPICS = {
+  approve: { label: "A proposal is waiting for approval", types: ["proposal.created"] },
+  ready: { label: "A proposal has its approvals", types: ["proposal.ready", "proposal.vetoable"] },
+  paid: { label: "A payment went out", types: ["payment.executed"] },
+  rules: {
+    label: "Members or rules changed",
+    types: ["member.added", "member.updated", "member.removed", "policy.updated", "config.updated"],
+  },
+  paused: { label: "Payments were paused", types: ["treasury.paused"] },
 };
+type Topic = keyof typeof TOPICS;
+const TOPIC_KEYS = Object.keys(TOPICS) as Topic[];
 
-function NotificationSettings({ prefs }: { prefs: NotificationPreferences }) {
-  const id = useTreasuryId();
+function NotificationSettings({ address }: { address: string }) {
+  const treasuryId = useTreasuryId();
   const queryClient = useQueryClient();
-  const { address, ensureApiSession } = useWallet();
-  const [value, setValue] = useState(prefs);
-  const [saving, setSaving] = useState(false);
-  const emailInvalid = !!value.email && !z.email().safeParse(value.email).success;
-  const webhookInvalid = !!value.webhookUrl && !/^https:\/\/\S+$/.test(value.webhookUrl);
+  const { ensureApiSession } = useWallet();
+  const [signedIn, setSignedIn] = useState(() => getSession(address) !== null);
+  const key = [...qk.account, address, "subscriptions"];
+  const list = useQuery({ queryKey: key, queryFn: api.listSubscriptions, enabled: signedIn });
+  const [target, setTarget] = useState("");
+  const [topics, setTopics] = useState<Topic[]>(["approve", "ready", "paid", "rules", "paused"]);
+  const [secret, setSecret] = useState<string>();
 
-  const save = async () => {
-    setSaving(true);
-    try {
+  const change = useMutation({
+    mutationFn: async (run: () => Promise<unknown>) => {
       await ensureApiSession();
-      await getDataSource().saveNotificationPreferences(id, address!, {
-        ...value,
-        email: value.email || undefined,
-        webhookUrl: value.webhookUrl || undefined,
-      });
-      await queryClient.invalidateQueries({ queryKey: qk.prefs(address, id) });
-      toast.success("Notification preferences saved");
-    } catch (e) {
-      toast.error("Couldn't save", { description: e instanceof Error ? e.message : undefined });
-    } finally {
-      setSaving(false);
-    }
-  };
+      return run();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
+    onError: (e) => toast.error("Couldn't save", { description: errorText(e) }),
+  });
 
+  const webhook = target.startsWith("https://");
+  const valid = webhook ? z.url().safeParse(target).success : z.email().safeParse(target).success;
+  const add = () =>
+    change.mutate(async () => {
+      const body: NewSubscription = {
+        ...(webhook ? { channel: "webhook", url: target } : { channel: "email", email: target }),
+        treasuryId,
+        eventTypes: topics.flatMap((t) => TOPICS[t].types),
+      };
+      const created = await api.createSubscription(body);
+      setSecret(created.secret);
+      setTarget("");
+      toast.success(webhook ? "Webhook added" : "Check your inbox to confirm the address");
+    });
+
+  const mine = list.data?.filter((s) => s.treasuryId === treasuryId || s.treasuryId === null);
   return (
     <Card>
       <CardHeader>
         <CardTitle>Notifications</CardTitle>
-        <CardDescription>Personal to your wallet. Delivered by the StellarSafe notification service.</CardDescription>
+        <CardDescription>For you only. Other members don&apos;t see these.</CardDescription>
       </CardHeader>
-      <CardContent className="py-6">
-        <FieldGroup>
-          <div className="grid gap-6 sm:grid-cols-2">
-            <Field data-invalid={emailInvalid || undefined}>
-              <FieldLabel htmlFor="n-email">Email</FieldLabel>
+      <CardContent className="space-y-6">
+        {!signedIn ? (
+          <Button
+            variant="outline"
+            onClick={() =>
+              ensureApiSession().then(
+                () => setSignedIn(true),
+                (e: unknown) => toast.error("Couldn't sign in", { description: errorText(e) }),
+              )
+            }
+          >
+            Sign in with your wallet
+          </Button>
+        ) : (
+          <>
+            {list.error && <QueryError error={list.error} retry={() => list.refetch()} />}
+            {mine && mine.length > 0 && (
+              <ul className="divide-y rounded-lg border text-sm">
+                {mine.map((s) => {
+                  const name = s.email ?? s.url ?? s.channel;
+                  return (
+                    <li key={s.id} className="flex items-center gap-3 px-3 py-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{name}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {s.disabledReason ?? (s.verified ? "Active" : "Waiting for you to confirm the address")}
+                        </span>
+                      </span>
+                      <Switch
+                        checked={s.enabled}
+                        aria-label={`Send notifications to ${name}`}
+                        onCheckedChange={(enabled) => change.mutate(() => api.updateSubscription(s.id, { enabled }))}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Remove ${name}`}
+                        onClick={() => change.mutate(() => api.deleteSubscription(s.id))}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {secret && (
+              <div className="border-warning/40 bg-warning/5 space-y-2 rounded-lg border p-3 text-sm">
+                <p>Copy this webhook secret now. It is only shown once, and proves messages come from us.</p>
+                <p className="flex items-center gap-2">
+                  <code className="min-w-0 flex-1 text-xs break-all">{secret}</code>
+                  <CopyButton value={secret} label="Copy the webhook secret" />
+                </p>
+              </div>
+            )}
+            <Field>
+              <FieldLabel htmlFor="n-target">Send to</FieldLabel>
               <Input
-                id="n-email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-                value={value.email ?? ""}
-                onChange={(e) => setValue({ ...value, email: e.target.value })}
-                aria-invalid={emailInvalid}
+                id="n-target"
+                placeholder="Email address, or an https:// webhook"
+                value={target}
+                onChange={(e) => setTarget(e.target.value.trim())}
               />
-              {emailInvalid && <FieldError>Enter a valid email.</FieldError>}
+              <FieldDescription>We only email you about this treasury.</FieldDescription>
             </Field>
-            <Field data-invalid={webhookInvalid || undefined}>
-              <FieldLabel htmlFor="n-webhook">Webhook URL</FieldLabel>
-              <Input
-                id="n-webhook"
-                type="url"
-                placeholder="https://…"
-                value={value.webhookUrl ?? ""}
-                onChange={(e) => setValue({ ...value, webhookUrl: e.target.value })}
-                aria-invalid={webhookInvalid}
-              />
-              {webhookInvalid ? (
-                <FieldError>Must be an https:// URL.</FieldError>
-              ) : (
-                <FieldDescription>Signed JSON POST per event.</FieldDescription>
-              )}
-            </Field>
-          </div>
-          {(Object.keys(EVENT_LABELS) as (keyof NotificationPreferences["events"])[]).map((k) => (
-            <Field key={k} orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor={`n-${k}`}>{EVENT_LABELS[k].title}</FieldLabel>
-                <FieldDescription>{EVENT_LABELS[k].desc}</FieldDescription>
-              </FieldContent>
-              <Switch
-                id={`n-${k}`}
-                checked={value.events[k]}
-                onCheckedChange={(c) => setValue({ ...value, events: { ...value.events, [k]: c } })}
-              />
-            </Field>
-          ))}
-        </FieldGroup>
+            <fieldset className="space-y-2">
+              <legend className="mb-2 text-sm font-medium">Tell me when</legend>
+              {TOPIC_KEYS.map((t) => (
+                <label key={t} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={topics.includes(t)}
+                    onCheckedChange={(on) => setTopics(on ? [...topics, t] : topics.filter((x) => x !== t))}
+                  />
+                  {TOPICS[t].label}
+                </label>
+              ))}
+            </fieldset>
+            <Button onClick={add} disabled={!valid || topics.length === 0 || change.isPending}>
+              {change.isPending && <Loader2 className="animate-spin" aria-hidden />} Add
+            </Button>
+          </>
+        )}
       </CardContent>
-      <CardFooter className="justify-end border-t">
-        <Button onClick={save} disabled={saving || emailInvalid || webhookInvalid}>
-          {saving && <Loader2 className="animate-spin" aria-hidden />}
-          Save preferences
-        </Button>
-      </CardFooter>
+    </Card>
+  );
+}
+
+function NoNotifications({ children }: { children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Notifications</CardTitle>
+        <CardDescription>{children}</CardDescription>
+      </CardHeader>
     </Card>
   );
 }
@@ -214,82 +259,64 @@ export function SettingsView() {
   const id = useTreasuryId();
   const { address } = useWallet();
   const me = useMe(id);
-  const meta = useTreasuryMetadata(id);
-  const { data: state } = useTreasuryState(id);
-  const prefs = useNotificationPrefs(id);
+  const info = useTreasuryInfo(id);
+  const { data: view } = useTreasury(id);
 
   return (
     <>
-      <PageHeader title="Settings" description="Display details, notifications and contract information." />
+      <PageHeader title="Settings" description="Its name, your notifications, and technical details." />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {meta.data ? (
-            <GeneralSettings key={meta.data.name} meta={meta.data} editable={can(me, "manage_members")} />
+          {info.data ? (
+            <InfoSettings key={JSON.stringify(info.data)} info={info.data} editable={!!me} />
           ) : (
             <Skeleton className="h-64" />
           )}
-          {!address || !me ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Notifications</CardTitle>
-                <CardDescription>
-                  Connect a member wallet to manage your notifications for this treasury.
-                </CardDescription>
-              </CardHeader>
-            </Card>
-          ) : prefs.data ? (
-            <NotificationSettings key={address} prefs={prefs.data} />
+          {isDemo ? (
+            <NoNotifications>The demo doesn&apos;t send notifications.</NoNotifications>
+          ) : !config.apiUrl ? (
+            <NoNotifications>Not available: this site runs without a StellarSafe API server.</NoNotifications>
+          ) : !address || !me ? (
+            <NoNotifications>Connect a member&apos;s wallet to manage your notifications.</NoNotifications>
           ) : (
-            <Skeleton className="h-72" />
+            <NotificationSettings key={address} address={address} />
           )}
         </div>
         <Card className="h-fit">
           <CardHeader>
-            <CardTitle>Contract</CardTitle>
-            <CardDescription>Verify these against your deployment records.</CardDescription>
+            <CardTitle>Technical details</CardTitle>
           </CardHeader>
           <CardContent>
-            {!state ? (
+            {!view ? (
               <Skeleton className="h-48" />
             ) : (
               <dl className="space-y-4 text-sm">
                 <div>
-                  <dt className="text-muted-foreground mb-1">Treasury contract</dt>
+                  <dt className="text-muted-foreground mb-1">Treasury address</dt>
                   <dd>
                     <Address address={id} chars={6} />
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-muted-foreground mb-1">Managed asset</dt>
-                  <dd className="space-y-1">
-                    <span className="font-medium">{state.managedAsset.code}</span>
-                    <Address address={state.managedAsset.contractId} chars={6} />
-                  </dd>
-                </div>
+                {view.assets.map((a) => (
+                  <div key={a.token}>
+                    <dt className="text-muted-foreground mb-1">{tokenSymbol(view, a.token)} token contract</dt>
+                    <dd>
+                      <Address address={a.token} chars={6} />
+                    </dd>
+                  </div>
+                ))}
                 <div>
                   <dt className="text-muted-foreground">Network</dt>
-                  <dd className="font-medium">{isDemo ? "Demo (simulated in browser)" : network.label}</dd>
+                  <dd className="font-medium">{isDemo ? "Demo, in your browser" : network.label}</dd>
                 </div>
                 <div>
-                  <dt className="text-muted-foreground">Deployed</dt>
-                  <dd className="font-medium">{fmtDateTime(state.createdAt)}</dd>
+                  <dt className="text-muted-foreground">Contract version this app is made for</dt>
+                  <dd className="font-medium">{CONTRACT_RELEASE.tag}, not audited</dd>
                 </div>
                 <div>
-                  <dt className="text-muted-foreground">Proposals created</dt>
-                  <dd className="tabular font-medium">{state.proposalCount}</dd>
+                  <dt className="text-muted-foreground">Proposals so far</dt>
+                  <dd className="tabular font-medium">{view.proposalCount.toString()}</dd>
                 </div>
-                {!isDemo && (
-                  <div>
-                    <dt className="text-muted-foreground">RPC endpoint</dt>
-                    <dd className="font-mono text-xs break-all">{network.rpcUrl}</dd>
-                  </div>
-                )}
-                {config.apiUrl && (
-                  <div>
-                    <dt className="text-muted-foreground">API</dt>
-                    <dd className="font-mono text-xs break-all">{config.apiUrl}</dd>
-                  </div>
-                )}
               </dl>
             )}
           </CardContent>

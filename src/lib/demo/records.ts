@@ -6,6 +6,8 @@ import type { DemoStore } from "./store";
 
 /** Names, descriptions and history of the demo treasuries. */
 export class DemoRecords implements TreasuryRecords {
+  readonly shared = true;
+
   constructor(private readonly store: DemoStore) {}
 
   async listTreasuries(member: Address) {

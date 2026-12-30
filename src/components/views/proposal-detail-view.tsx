@@ -2,110 +2,71 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo } from "react";
 import { ArrowLeft, CircleX } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { StatusBadge } from "@/components/shared/status-badge";
-import { PolicyChecks } from "@/components/shared/policy-checks";
-import { ChainBadge } from "@/components/shared/chain-badge";
-import { QueryError } from "@/components/shared/query-error";
+import { ApprovalsCard } from "@/components/features/proposal/approvals-card";
+import { ProgressCard } from "@/components/features/proposal/progress-card";
 import { ProposalActions } from "@/components/features/proposal/proposal-actions";
 import { ProposalDetailsCard } from "@/components/features/proposal/proposal-details-card";
-import { ApprovalsCard } from "@/components/features/proposal/approvals-card";
-import { formatAmount } from "@/lib/domain/amount";
-import { useAddressLabel, useTreasuryId } from "@/lib/query/hooks";
-import { useEvaluatedProposals } from "@/lib/query/use-evaluated-proposals";
+import { ChainBadge } from "@/components/shared/chain-badge";
+import { QueryError } from "@/components/shared/query-error";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useProposals, useTreasuryId } from "@/lib/query/hooks";
 
 export function ProposalDetailView() {
-  const id = useTreasuryId();
+  const treasuryId = useTreasuryId();
   const params = useParams<{ proposalId: string }>();
-  const proposalId = Number(params.proposalId);
-  const label = useAddressLabel(id);
-  const { items, state, now, error, refetch } = useEvaluatedProposals(id);
-  const item = useMemo(() => items?.find((i) => i.proposal.id === proposalId), [items, proposalId]);
+  const { items, view, names, now, error, refetch } = useProposals(treasuryId, 1000);
 
   if (error && !items) return <QueryError error={error} retry={refetch} />;
-  if (!items || !state) return <DetailSkeleton />;
+  if (!items || !view) return <DetailSkeleton />;
+  const item = items.find((i) => i.id.toString() === params.proposalId);
   if (!item) {
     return (
       <Alert>
         <CircleX aria-hidden />
-        <AlertTitle>Proposal #{params.proposalId} not found</AlertTitle>
+        <AlertTitle>There is no proposal #{params.proposalId}</AlertTitle>
         <AlertDescription>
-          It may not be indexed yet, or the id is wrong.{" "}
-          <Link className="underline" href={`/t/${id}/proposals`}>
-            Back to approvals
+          Old closed proposals can be cleared from the contract. The treasury&apos;s history may still mention it.{" "}
+          <Link className="underline" href={`/t/${treasuryId}/proposals`}>
+            Back to proposals
           </Link>
         </AlertDescription>
       </Alert>
     );
   }
 
-  const { proposal: p, evaluation: ev, meta } = item;
-  const asset = state.managedAsset;
-  const title = meta?.title ?? `Payment proposal #${p.id}`;
-  const isOpen = p.status === "pending";
-
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-4 -ml-2">
-        <Link href={`/t/${id}/proposals`}>
-          <ArrowLeft aria-hidden /> Approvals
+        <Link href={`/t/${treasuryId}/proposals`}>
+          <ArrowLeft aria-hidden /> Proposals
         </Link>
       </Button>
 
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={ev.status} />
-            <ChainBadge ledger={state.ledger} readAt={state.readAt} />
+            <StatusBadge stage={item.status.stage} />
+            <ChainBadge ledger={view.ledger} />
+            <span className="text-muted-foreground font-mono text-sm">#{item.id.toString()}</span>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-balance">
-            <span className="text-muted-foreground mr-2 font-mono text-lg">#{p.id}</span>
-            {title}
+          <h1 className="text-2xl font-semibold tracking-tight text-balance break-words">
+            {item.text?.title ?? item.does}
           </h1>
-          <p className="tabular text-3xl font-semibold tracking-tight">
-            {formatAmount(p.amount, { decimals: asset.decimals })}{" "}
-            <span className="text-muted-foreground text-lg font-normal">{asset.code}</span>
-          </p>
+          {item.text && <p className="text-lg break-words">{item.does}</p>}
         </div>
-        <ProposalActions treasuryId={id} item={item} state={state} label={label} now={now} />
+        <ProposalActions treasuryId={treasuryId} item={item} view={view} names={names} />
       </div>
-
-      {ev.status === "stale" && (
-        <Alert className="border-warning/40 mb-6">
-          <CircleX aria-hidden className="text-warning" />
-          <AlertTitle>The spending policy changed</AlertTitle>
-          <AlertDescription>
-            This proposal was created under policy v{p.policyVersion}; the treasury now runs v{state.policy.version}.
-            The contract invalidated its approvals so nobody approves under rules that no longer apply. Cancel it and
-            submit a new proposal.
-          </AlertDescription>
-        </Alert>
-      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
-          <ProposalDetailsCard item={item} state={state} label={label} />
-          {isOpen && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Policy checks</CardTitle>
-                <CardDescription>
-                  What the contract will verify at execution time, evaluated against current on-chain state.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <PolicyChecks checks={ev.checks} />
-              </CardContent>
-            </Card>
-          )}
+          <ProgressCard item={item} view={view} names={names} now={now} />
+          <ProposalDetailsCard item={item} view={view} names={names} />
         </div>
-
-        <ApprovalsCard item={item} state={state} label={label} />
+        <ApprovalsCard item={item} view={view} names={names} />
       </div>
     </>
   );

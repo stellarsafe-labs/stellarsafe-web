@@ -6,9 +6,8 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Identicon } from "@/components/shared/identicon";
-import { RoleBadges } from "@/components/shared/role-badges";
 import { isDemo } from "@/lib/config";
-import { DEMO_PERSONAS } from "@/lib/data/demo/personas";
+import { DEMO_PEOPLE } from "@/lib/demo/people";
 import { network } from "@/lib/stellar/network";
 import { shortAddress } from "@/lib/stellar/address";
 import { WALLETS, useWallet } from "@/lib/wallet/wallet-provider";
@@ -20,10 +19,10 @@ export function ConnectWalletDialog() {
     <Dialog open={connectDialogOpen} onOpenChange={setConnectDialogOpen}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isDemo ? "Choose a demo identity" : "Connect a wallet"}</DialogTitle>
+          <DialogTitle>{isDemo ? "Who do you want to be?" : "Connect a wallet"}</DialogTitle>
           <DialogDescription>
             {isDemo
-              ? "Each persona holds different on-chain roles. Switch between them to try the full approval flow — open a second tab to act as two signers at once."
+              ? "Each person can do different things. Switch between them to take a payment from proposal to paid."
               : `StellarSafe never holds your keys. Your wallet signs every action on ${network.label}.`}
           </DialogDescription>
         </DialogHeader>
@@ -63,8 +62,8 @@ export function WalletOptions({ onDone }: { onDone?: () => void }) {
 
   if (isDemo) {
     return (
-      <ul className="space-y-2" aria-label="Demo personas">
-        {DEMO_PERSONAS.map((p) => {
+      <ul className="space-y-2" aria-label="Sample people">
+        {DEMO_PEOPLE.map((p) => {
           const current = p.address === address;
           return (
             <li key={p.key}>
@@ -88,11 +87,7 @@ export function WalletOptions({ onDone }: { onDone?: () => void }) {
                     {p.title} · <span className="font-mono">{shortAddress(p.address)}</span>
                   </span>
                 </span>
-                {pending === p.key ? (
-                  <Loader2 className="size-4 animate-spin" aria-label="Connecting" />
-                ) : (
-                  <RoleBadges roles={p.roles} />
-                )}
+                {pending === p.key && <Loader2 className="size-4 animate-spin" aria-label="Connecting" />}
               </button>
             </li>
           );

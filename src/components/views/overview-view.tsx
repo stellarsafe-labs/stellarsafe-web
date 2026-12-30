@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { ArrowRight, CalendarClock, CircleCheck, Coins, FilePlus2, Fuel, Inbox, Scale } from "lucide-react";
+import { ArrowRight, CircleCheck, Coins, FilePlus2, Inbox, Scale, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,62 +13,60 @@ import { Stat } from "@/components/shared/stat";
 import { BudgetMeters } from "@/components/features/budget-meters";
 import { ProposalRow } from "@/components/features/proposal-row";
 import { DepositDialog } from "@/components/features/deposit-dialog";
-import { ACTIVITY_META, describeActivity } from "@/components/features/activity-describe";
+import { HISTORY_META, describeEvent } from "@/components/features/history-describe";
 import { OutflowChart } from "@/components/charts/outflow-chart";
-import { can, periodBounds } from "@/lib/domain/policy";
-import { formatAmount } from "@/lib/domain/amount";
-import { fmtDate, fmtPeriod, fmtRelative, fmtTtl } from "@/lib/format";
-import {
-  useActivity,
-  useAddressLabel,
-  useMe,
-  useTransactions,
-  useTreasuryId,
-  useTreasuryMetadata,
-} from "@/lib/query/hooks";
-import { useEvaluatedProposals } from "@/lib/query/use-evaluated-proposals";
+import { hasRole } from "@stellarsafe/sdk";
+import { fmtRelative } from "@/lib/format";
+import { useHistory, useMe, useProposals, useTreasuryId, useTreasuryInfo } from "@/lib/query/hooks";
+import { duration, money, plural, tierLines } from "@/lib/treasury/describe";
+import { needsYou } from "@/lib/treasury/permissions";
+import type { Stage } from "@/lib/treasury/status";
+import { shortAddress } from "@/lib/stellar/address";
 import { cn } from "@/lib/utils";
+import { useWallet } from "@/lib/wallet/wallet-provider";
+
+const ORDER: Stage[] = ["ready", "approving", "waiting", "blocked"];
 
 export function OverviewView() {
   const id = useTreasuryId();
-  const meta = useTreasuryMetadata(id);
+  const { address } = useWallet();
+  const info = useTreasuryInfo(id);
   const me = useMe(id);
-  const label = useAddressLabel(id);
-  const { items, state, now } = useEvaluatedProposals(id);
-  const txs = useTransactions(id);
-  const activity = useActivity(id);
+  const { items, view, names, now } = useProposals(id);
+  const history = useHistory(id);
 
   const open = useMemo(
     () =>
       (items ?? [])
-        .filter((i) => ["pending", "ready", "blocked"].includes(i.evaluation.status))
-        .sort((a, b) => {
-          // Surface what the current wallet can act on first.
-          const rank = (s: string) => (s === "ready" ? 0 : s === "pending" ? 1 : 2);
-          return rank(a.evaluation.status) - rank(b.evaluation.status) || a.proposal.expiresAt - b.proposal.expiresAt;
-        }),
-    [items],
+        .filter((i) => i.status.open)
+        .map((item) => ({ item, mine: !!view && needsYou(item, view, address) }))
+        .sort(
+          (a, b) =>
+            Number(b.mine) - Number(a.mine) ||
+            ORDER.indexOf(a.item.status.stage) - ORDER.indexOf(b.item.status.stage) ||
+            Number(a.item.proposal.expiresAt - b.item.proposal.expiresAt),
+        ),
+    [items, view, address],
   );
 
-  if (!state) return <OverviewSkeleton />;
+  if (!view) return <OverviewSkeleton />;
 
-  const asset = state.managedAsset;
-  const managed = state.balances.find((b) => b.asset.contractId === asset.contractId)?.amount ?? 0n;
-  const xlm = state.balances.find((b) => b.asset.code === "XLM" && b.asset.contractId !== asset.contractId);
-  const totalLimit = state.policy.departments.reduce((s, d) => s + d.monthlyLimit, 0n);
-  const totalSpent = Object.values(state.periodSpend).reduce((s, v) => s + v, 0n);
-  const ready = open.filter((o) => o.evaluation.status === "ready").length;
-  const { end } = periodBounds(now);
+  const [asset] = view.assets;
+  const count = (stage: Stage) => open.filter((o) => o.item.status.stage === stage).length;
+  const mine = open.filter((o) => o.mine).length;
+  const events = history.data?.entries;
+  // A payment is recorded as both "paid" and "carried out". One line is enough here.
+  const recent = events?.filter((e) => e.event.type !== "proposal_executed").slice(0, 6);
 
   return (
     <>
       <PageHeader
-        title={meta.data?.name ?? <Skeleton className="h-8 w-64" />}
-        description={meta.data?.description}
+        title={info.data ? (info.data.name ?? `Treasury ${shortAddress(id)}`) : <Skeleton className="h-8 w-64" />}
+        description={info.data?.description}
         actions={
           <>
-            <DepositDialog treasuryId={id} asset={asset} />
-            {can(me, "propose") && (
+            <DepositDialog view={view} />
+            {me && hasRole(me.roles, "Proposer") && (
               <Button asChild>
                 <Link href={`/t/${id}/proposals/new`}>
                   <FilePlus2 aria-hidden /> New payment
@@ -79,34 +77,41 @@ export function OverviewView() {
         }
       >
         <div className="pt-1">
-          <ChainBadge ledger={state.ledger} readAt={state.readAt} />
+          <ChainBadge ledger={view.ledger} />
         </div>
       </PageHeader>
 
-      <section aria-label="Key figures" className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <section aria-label="Key figures" className="mb-6 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         <Stat
-          label={`${asset.code} balance`}
+          label="Money in the treasury"
           icon={Coins}
-          value={formatAmount(managed, { decimals: asset.decimals })}
-          hint="Held by the treasury contract"
+          value={asset ? (asset.balance === undefined ? "Unknown" : money(view, asset.token, asset.balance)) : "None"}
+          hint={
+            view.assets.length > 1
+              ? view.assets
+                  .slice(1)
+                  .map((a) => (a.balance === undefined ? "Unknown" : money(view, a.token, a.balance)))
+                  .join(" · ")
+              : "Held by the contract"
+          }
         />
         <Stat
-          label="Open proposals"
+          label="Needs you"
           icon={Inbox}
-          value={open.length}
-          hint={ready > 0 ? `${ready} ready to execute` : "None ready to execute"}
+          value={address ? mine : "—"}
+          hint={address ? (mine ? "Waiting for your signature" : "Nothing right now") : "Connect a wallet to see"}
         />
         <Stat
-          label={`Spent in ${fmtPeriod(state.periodKey)}`}
-          icon={CalendarClock}
-          value={formatAmount(totalSpent, { decimals: asset.decimals, maxFraction: 0 })}
-          hint={`of ${formatAmount(totalLimit, { decimals: asset.decimals, maxFraction: 0 })} ${asset.code} across budgets`}
+          label="Ready to carry out"
+          icon={CircleCheck}
+          value={count("ready")}
+          hint={count("waiting") ? `${count("waiting")} more in a waiting period` : "Approved and allowed now"}
         />
         <Stat
-          label="XLM for fees"
-          icon={Fuel}
-          value={xlm ? formatAmount(xlm.amount, { decimals: 7 }) : "—"}
-          hint="Network fees are paid by the signer"
+          label="Members"
+          icon={Users}
+          value={view.members.length}
+          hint={`${plural(view.members.filter((m) => hasRole(m.roles, "Approver")).length, "approver")}`}
         />
       </section>
 
@@ -115,9 +120,6 @@ export function OverviewView() {
           <Card className="gap-0 pb-0">
             <CardHeader className="border-b pb-4">
               <CardTitle>Open proposals</CardTitle>
-              <CardDescription>
-                Approval state is read from the contract and refreshed every 15 seconds.
-              </CardDescription>
               <CardAction>
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/t/${id}/proposals`}>
@@ -139,22 +141,14 @@ export function OverviewView() {
                       <CircleCheck />
                     </EmptyMedia>
                     <EmptyTitle>All clear</EmptyTitle>
-                    <EmptyDescription>No payments are waiting for approval.</EmptyDescription>
+                    <EmptyDescription>Nothing is waiting for a decision.</EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               ) : (
                 <ul className="divide-y">
-                  {open.slice(0, 5).map((i) => (
-                    <li key={i.proposal.id}>
-                      <ProposalRow
-                        treasuryId={id}
-                        proposal={i.proposal}
-                        evaluation={i.evaluation}
-                        title={i.meta?.title}
-                        asset={asset}
-                        label={label}
-                        now={now}
-                      />
+                  {open.slice(0, 6).map((o) => (
+                    <li key={o.item.id.toString()}>
+                      <ProposalRow treasuryId={id} item={o.item} names={names} now={now} needsYou={o.mine} />
                     </li>
                   ))}
                 </ul>
@@ -162,36 +156,47 @@ export function OverviewView() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Monthly outflow</CardTitle>
-              <CardDescription>Executed payments in {asset.code}, last 6 months</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {txs.data ? <OutflowChart transactions={txs.data} asset={asset} /> : <Skeleton className="h-56" />}
-            </CardContent>
-          </Card>
+          {asset?.info.details && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Paid out each month</CardTitle>
+                <CardDescription>In {asset.info.details.symbol}, last 6 months</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {events ? (
+                  <OutflowChart
+                    payments={events.flatMap(({ at, event }) =>
+                      event.type === "payment_executed" && event.data.token === asset.token
+                        ? [{ at, amount: event.data.amount }]
+                        : [],
+                    )}
+                    symbol={asset.info.details.symbol}
+                    decimals={asset.info.details.decimals}
+                    now={now}
+                  />
+                ) : (
+                  <Skeleton className="h-56" />
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle>Department budgets</CardTitle>
-              <CardDescription>
-                {fmtPeriod(state.periodKey)} · resets {fmtDate(end + 1)} (UTC)
-              </CardDescription>
+              <CardTitle>Budgets</CardTitle>
             </CardHeader>
             <CardContent>
-              <BudgetMeters state={state} />
+              <BudgetMeters view={view} names={names} />
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Scale className="size-4" aria-hidden /> Policy v{state.policy.version}
+                <Scale className="size-4" aria-hidden /> Rules
               </CardTitle>
-              <CardDescription>Updated {fmtRelative(state.policy.updatedAt)}</CardDescription>
               <CardAction>
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/t/${id}/policies`}>Details</Link>
@@ -200,29 +205,30 @@ export function OverviewView() {
             </CardHeader>
             <CardContent>
               <dl className="space-y-2 text-sm">
-                {[...state.policy.approvalTiers]
-                  .sort((a, b) => (a.minAmount < b.minAmount ? -1 : 1))
-                  .map((t) => (
-                    <div key={t.minAmount.toString()} className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">
-                        {t.minAmount === 0n
-                          ? "Any amount"
-                          : `≥ ${formatAmount(t.minAmount, { decimals: asset.decimals })} ${asset.code}`}
-                      </dt>
-                      <dd className="font-medium">
-                        {t.requiredApprovals} approval{t.requiredApprovals === 1 ? "" : "s"}
-                      </dd>
+                {asset &&
+                  tierLines(view, asset.token, asset.policy).map(([range, approvals]) => (
+                    <div key={range} className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">{range}</dt>
+                      <dd className="shrink-0 font-medium">{approvals}</dd>
                     </div>
                   ))}
+                {asset?.timelock && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">
+                      Waiting period from {money(view, asset.token, asset.timelock.delayFrom)}
+                    </dt>
+                    <dd className="shrink-0 font-medium">{duration(asset.timelock.delay)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2 border-t pt-2">
-                  <dt className="text-muted-foreground">Recipient allowlist</dt>
-                  <dd className="font-medium">
-                    {state.policy.allowlistEnabled ? `${state.policy.allowlist.length} addresses` : "Off"}
-                  </dd>
+                  <dt className="text-muted-foreground">Rule changes</dt>
+                  <dd className="shrink-0 font-medium">{plural(view.config.governanceThreshold, "approval")}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Approval window</dt>
-                  <dd className="font-medium">{fmtTtl(state.policy.approvalTtlSeconds)}</dd>
+                  <dt className="text-muted-foreground">Payments can go to</dt>
+                  <dd className="font-medium">
+                    {view.config.allowlistEnabled ? "approved recipients" : "any address"}
+                  </dd>
                 </div>
               </dl>
             </CardContent>
@@ -233,23 +239,23 @@ export function OverviewView() {
               <CardTitle>Recent activity</CardTitle>
               <CardAction>
                 <Button asChild variant="ghost" size="sm">
-                  <Link href={`/t/${id}/activity`}>Audit log</Link>
+                  <Link href={`/t/${id}/activity`}>History</Link>
                 </Button>
               </CardAction>
             </CardHeader>
             <CardContent>
-              {!activity.data ? (
+              {!recent ? (
                 <Skeleton className="h-32" />
               ) : (
                 <ol className="space-y-3">
-                  {activity.data.slice(0, 6).map((e) => {
-                    const m = ACTIVITY_META[e.type];
+                  {recent.map((e) => {
+                    const m = HISTORY_META[e.event.type];
                     return (
                       <li key={e.id} className="flex gap-3 text-sm">
                         <m.icon className={cn("mt-0.5 size-4 shrink-0", m.tone)} aria-hidden />
                         <div className="min-w-0">
-                          <p className="line-clamp-2">{describeActivity(e, label, asset)}</p>
-                          <p className="text-muted-foreground text-xs">{fmtRelative(e.at)}</p>
+                          <p className="line-clamp-2">{describeEvent(e.event, { view, names })}</p>
+                          <p className="text-muted-foreground text-xs">{fmtRelative(e.at, now)}</p>
                         </div>
                       </li>
                     );

@@ -21,8 +21,8 @@ describe("PolicyChecks", () => {
 });
 
 describe("StatusBadge", () => {
-  it("renders a text label for every status", () => {
-    render(<StatusBadge status="stale" />);
-    expect(screen.getByText("Policy changed")).toBeInTheDocument();
+  it("renders a text label for every stage", () => {
+    render(<StatusBadge stage="waiting" />);
+    expect(screen.getByText("Waiting period")).toBeInTheDocument();
   });
 });
