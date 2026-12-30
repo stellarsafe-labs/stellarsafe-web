@@ -6,6 +6,9 @@ alone, and rules change only by a proposal that members approve.
 
 > **Testnet software.** The StellarSafe contracts have not completed an independent security review.
 > The app refuses to run against mainnet unless `NEXT_PUBLIC_ALLOW_MAINNET=true` is set.
+>
+> **Only demo mode works today.** Live mode does not match the current `stellarsafe-contracts` treasury yet.
+> See the [changelog](CHANGELOG.md).
 
 ## Quick start
 
@@ -36,7 +39,7 @@ To look around without being a member, open the project's [shared testnet treasu
 | Route                               | Screen                                                             |
 | ----------------------------------- | ------------------------------------------------------------------ |
 | `/`, `/docs/*`                      | Landing page and documentation                                     |
-| `/connect`                          | Connect a wallet, or pick a person in the demo                     |
+| `/connect`                          | Connect Freighter or Albedo, or pick a demo person                 |
 | `/treasuries`, `/new`, `/join`      | Your treasuries, create one, open one by its address               |
 | `/t/:id`                            | Overview: money, open proposals, budgets, rules, recent activity   |
 | `/t/:id/proposals`, `/new`, `/:pid` | Proposals; approve, carry out, withdraw or veto; propose a payment |
@@ -107,3 +110,7 @@ See `/docs/security` for the trust model and threat model, and [SECURITY.md](SEC
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](LICENSE)
