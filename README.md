@@ -94,3 +94,7 @@ See `/docs/security` for the trust model and threat model, and [SECURITY.md](SEC
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](LICENSE)

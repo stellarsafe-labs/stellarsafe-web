@@ -37,3 +37,7 @@ Each issue should state acceptance criteria and the tests that prove it.
 ## Commit style
 
 Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`) are appreciated.
+
+## License
+
+By contributing, you agree that your contributions are licensed under [Apache-2.0](LICENSE).
