@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { DOCS } from "./registry";
 import { cn } from "@/lib/utils";
 
-export function DocsNav() {
+/** Gets only the titles: importing the pages here would send all of them to every visitor. */
+export function DocsNav({ pages }: { pages: { slug: string; title: string }[] }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Documentation" className="text-sm">
       <ul className="space-y-1">
-        {DOCS.map((d) => {
+        {pages.map((d) => {
           const href = d.slug ? `/docs/${d.slug}` : "/docs";
           const active = pathname === href;
           return (

@@ -1,8 +1,8 @@
 # stellarsafe-web
 
-The dashboard for **StellarSafe** — an open-source treasury and policy engine for organizations on Stellar.
-Approval thresholds, recipient allowlists, monthly department budgets and expiring approvals are enforced by
-Soroban smart contracts; this app is the management interface on top of them.
+The app for **StellarSafe**, an open-source treasury for organizations on Stellar. A smart contract holds the
+money and enforces the rules: approvals, budgets, approved recipients and waiting periods. Nobody is in charge
+alone, and rules change only by a proposal that members approve.
 
 > **Testnet software.** The StellarSafe contracts have not completed an independent security review.
 > The app refuses to run against mainnet unless `NEXT_PUBLIC_ALLOW_MAINNET=true` is set.
@@ -15,25 +15,34 @@ cp .env.example .env.local   # defaults to demo mode, no backend needed
 npm run dev                  # http://localhost:3000
 ```
 
-In **demo mode** a simulated treasury contract runs in your browser (state in `localStorage`) with the same
-rules as the real one. Pick a persona on `/connect`, then switch personas from the wallet menu to walk a
-payment through propose → approve → approve → execute. Open two tabs to act as two signers at once.
+**Demo mode** runs in your browser with the real contract's rules, and needs no wallet. Pick a person on
+`/connect`, then switch between people in the wallet menu to propose, approve and pay. _Skip a day_ passes a
+waiting period.
+
+**Live mode** uses the real contract, release [`v0.1.0-rc.1`][release], on testnet with your own wallet:
+
+```bash
+NEXT_PUBLIC_DATA_SOURCE=live npm run dev
+```
+
+To look around without being a member, open the project's [shared testnet treasury][testnet] by its address:
+`CDZOHWYXMD3MRVADMULV2AYZTTPEHWUGUHTB4QV7WPVQE6QEUQZ7NTG4`.
+
+[release]: https://github.com/stellarsafe-labs/stellarsafe-contracts/releases/tag/v0.1.0-rc.1
+[testnet]: https://github.com/stellarsafe-labs/stellarsafe-contracts/blob/main/docs/TESTNET.md
 
 ## Screens
 
-| Route                          | Screen                                                        |
-| ------------------------------ | ------------------------------------------------------------- |
-| `/`, `/docs/*`                 | Landing page and documentation                                |
-| `/connect`                     | Connect wallet (Freighter, or demo personas)                  |
-| `/treasuries`, `/new`, `/join` | Your treasuries, create (4-step wizard), join by contract id  |
-| `/t/:id`                       | Overview: balances, open proposals, budgets, policy, activity |
-| `/t/:id/members`               | Members and on-chain roles                                    |
-| `/t/:id/policies[/edit]`       | Spending policy, versioned editor with change diff            |
-| `/t/:id/proposals/new`         | Submit payment proposal with live policy preview              |
-| `/t/:id/proposals[/:pid]`      | Pending approvals; approve / revoke / execute / cancel        |
-| `/t/:id/transactions`          | Transaction history (CSV export)                              |
-| `/t/:id/activity`              | Audit log of contract events (CSV export)                     |
-| `/t/:id/settings`              | Metadata, notification preferences, contract details          |
+| Route                               | Screen                                                             |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `/`, `/docs/*`                      | Landing page and documentation                                     |
+| `/connect`                          | Connect a wallet, or pick a person in the demo                     |
+| `/treasuries`, `/new`, `/join`      | Your treasuries, create one, open one by its address               |
+| `/t/:id`                            | Overview: money, open proposals, budgets, rules, recent activity   |
+| `/t/:id/proposals`, `/new`, `/:pid` | Proposals; approve, carry out, withdraw or veto; propose a payment |
+| `/t/:id/members`, `/policies`       | Members, rules and budgets. Every change is a proposal             |
+| `/t/:id/transactions`, `/activity`  | Payments and deposits, and the full history (both export to CSV)   |
+| `/t/:id/settings`                   | Name, description, notifications, contract details                 |
 
 ## Architecture
 
@@ -42,44 +51,48 @@ src/
   app/                 Next.js App Router (marketing, console, /t/[treasuryId] shell)
   components/
     views/             One component per screen
-    features/          Shared feature pieces (policy editor, budget meters, …)
-    tx/                Transaction flow: review → simulate → sign → submit → confirm
+    features/          Shared feature pieces (rule changes, create wizard, budgets, …)
+    tx/                Every write: try it, review, sign, submit, confirm
     ui/                shadcn/ui primitives
   lib/
-    domain/            Pure domain model + policy engine (mirrors contract checks)
-    data/
-      source.ts        DataSource interface
-      demo/            In-browser simulated contract + seeded data
-      live/            Soroban RPC (authoritative reads/writes) + typed API client
-    wallet/            Wallet adapters (Freighter, demo) and provider
+    contract/          TreasuryGateway: the contract as screens see it. Live (through
+                       @stellarsafe/sdk) and the simulator with the contract's rules
+    demo/              Demo gateway and sample data
+    treasury/          Names and history, permissions, and actions in plain words
+    api/               Client for the optional stellarsafe-api
+    wallet/            Wallet adapters and provider
     query/             TanStack Query hooks
 ```
 
-**Authority rule.** Types prefixed `OnChain*` come from the contract and are the only inputs to anything that
-affects money: roles, policy, approvals, budgets, balances. `*Metadata` from the API is display-only. The UI
-marks chain-read values with an _On-chain · ledger N_ badge, always shows full addresses next to labels, and
-simulates every write before asking the wallet to sign. `lib/domain/policy.ts` only _previews_ what the
-contract will decide.
+**The contract decides.** Roles, rules, approvals, budgets and balances come only from the contract. Names,
+descriptions and history are for display. Every write is first tried with the contract, so people see the outcome
+and the fee before they sign.
 
-The contract interface the app expects is documented at `/docs/contract-interface`.
+**The demo can't drift from the contract.** `lib/contract/__tests__/cases/contract-rules.json` holds cases taken
+from the contract's own tests, and the simulator has to pass them.
+
+The contract's interface is documented at `/docs/contract-interface`, generated from the release's own spec.
 
 ## Configuration
 
-All variables are public (`NEXT_PUBLIC_*`) and validated at startup with zod — see `.env.example` and
-`/docs/self-hosting`. Live mode requires `NEXT_PUBLIC_SOROBAN_RPC_URL` and `NEXT_PUBLIC_API_URL`.
+All variables are public (`NEXT_PUBLIC_*`) and validated at startup; see `.env.example` and `/docs/self-hosting`.
+Live mode works without a [stellarsafe-api](https://github.com/stellarsafe-labs/stellarsafe-api) server. With one
+(`NEXT_PUBLIC_API_URL`), members share names and descriptions, see the full history, and get notifications.
 
 ## Scripts
 
-| Command                   | What it does                                           |
-| ------------------------- | ------------------------------------------------------ |
-| `npm run dev`             | Dev server                                             |
-| `npm run build` / `start` | Production build / server                              |
-| `npm run check`           | Typecheck + lint + unit tests                          |
-| `npm test`                | Vitest unit tests (policy engine, contract sim, codec) |
-| `npm run test:e2e`        | Playwright: full approval flow + axe WCAG 2 AA scans   |
-| `npm run format`          | Prettier                                               |
+| Command                   | What it does                                              |
+| ------------------------- | --------------------------------------------------------- |
+| `npm run dev`             | Dev server                                                |
+| `npm run build` / `start` | Production build / server                                 |
+| `npm run check`           | Typecheck + lint + unit tests                             |
+| `npm test`                | Vitest unit and screen tests                              |
+| `npm run test:e2e`        | Playwright: whole flows in the demo + axe WCAG 2 AA scans |
+| `npm run format`          | Prettier                                                  |
 
 CI (`.github/workflows/ci.yml`) runs all of the above on every PR.
+
+`STELLARSAFE_TESTNET=1 npm test -- testnet` reads the shared testnet treasury. It signs and sends nothing. CI does not run it.
 
 ## Security
 

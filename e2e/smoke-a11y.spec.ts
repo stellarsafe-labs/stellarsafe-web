@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const PUBLIC = ["/", "/docs", "/docs/security", "/connect"];
+const PUBLIC = ["/", "/docs", "/docs/concepts", "/docs/security", "/docs/contract-interface", "/docs/sdk", "/connect"];
 const SCREENS = [
   "",
   "/proposals",
