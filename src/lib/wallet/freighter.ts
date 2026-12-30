@@ -59,6 +59,17 @@ export const freighterAdapter: WalletAdapter = {
     return res.signedTxXdr;
   },
 
+  async signMessage(message, { address, networkPassphrase }) {
+    const f = await freighter();
+    const { signedMessage, signerAddress } = check(await f.signMessage(message, { address, networkPassphrase }));
+    if (!signedMessage) throw new WalletError("Freighter did not return a signature.");
+    if (signerAddress && signerAddress !== address) {
+      throw new WalletError("Freighter signed with a different account than the one connected.", "unknown");
+    }
+    // Older versions return the raw bytes instead of base64.
+    return typeof signedMessage === "string" ? signedMessage : signedMessage.toString("base64");
+  },
+
   async getNetworkPassphrase() {
     try {
       const f = await freighter();
