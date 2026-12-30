@@ -1,18 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { type Resolver, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { hasRole } from "@stellarsafe/sdk";
 import { ArrowLeft, Info, ShieldAlert } from "lucide-react";
-import { ActionSummary } from "@/components/features/action-summary";
 import { PaymentPreview } from "@/components/features/new-proposal/payment-preview";
 import { ProposalFormCard } from "@/components/features/new-proposal/proposal-form-card";
 import { type PaymentValues, openDays, paymentSchema } from "@/components/features/new-proposal/schema";
+import { defaultDays, usePropose } from "@/components/features/use-propose";
 import { PageHeader } from "@/components/shared/page-header";
-import { useTx } from "@/components/tx/tx-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,7 +19,7 @@ import { tryParseAmount } from "@/lib/domain/amount";
 import { useMe, useTreasury, useTreasuryId } from "@/lib/query/hooks";
 import { isStellarAddress } from "@/lib/stellar/address";
 import { getBackend } from "@/lib/treasury/backend";
-import { approvalsNeeded, plural, waitingPeriod } from "@/lib/treasury/describe";
+import { waitingPeriod } from "@/lib/treasury/describe";
 import { useNames } from "@/lib/treasury/labels";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
@@ -79,11 +77,8 @@ export function NewProposalView() {
 
 function PaymentForm({ view, disabled }: { view: TreasuryView; disabled: boolean }) {
   const { id } = view;
-  const router = useRouter();
-  const run = useTx();
   const names = useNames(id);
-  const { ensureApiSession } = useWallet();
-  const days = openDays(view.config.maxProposalTtl);
+  const propose = usePropose(view, names);
   const decimalsOf = (token: string) => view.assets.find((a) => a.token === token)?.info.details?.decimals ?? 0;
 
   const resolver: Resolver<PaymentValues> = (values, context, options) =>
@@ -97,7 +92,7 @@ function PaymentForm({ view, disabled }: { view: TreasuryView; disabled: boolean
       recipient: "",
       amount: "",
       department: "",
-      days: String(days.includes(14) ? 14 : days.at(-1)),
+      days: String(defaultDays(view)),
     },
     mode: "onTouched",
   });
@@ -116,37 +111,13 @@ function PaymentForm({ view, disabled }: { view: TreasuryView; disabled: boolean
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toPayment only reads the view
   }, [values, view]);
 
-  const onSubmit = (v: PaymentValues) => {
-    const action = { type: "Payment", ...toPayment(v) } as const;
-    const text = { title: v.title, description: v.description };
-    const needed = approvalsNeeded(view, action);
-    const { gateway, records } = getBackend();
-    run({
-      treasuryId: id,
-      title: "Propose this payment",
-      description: "This asks the members to approve it. No money moves yet.",
-      summary: () => (
-        <div className="space-y-3">
-          <p className="font-medium">{v.title}</p>
-          <ActionSummary action={action} view={view} names={names} />
-          {needed !== undefined && <p className="text-sm">It needs {plural(needed, "approval")}.</p>}
-        </div>
-      ),
-      confirmLabel: "Sign and propose",
-      successMessage: "Payment proposed",
-      prepare: async (proposer) => {
-        await ensureApiSession();
-        const metadataHash = await records.saveText(id, text);
-        return gateway.propose(id, {
-          proposer,
-          action,
-          ttl: BigInt(Math.floor(Number(v.days) * 86_400)),
-          metadataHash,
-        });
-      },
-      onSuccess: ({ result }) => router.push(`/t/${id}/proposals/${result}`),
+  const onSubmit = (v: PaymentValues) =>
+    propose({
+      action: { type: "Payment", ...toPayment(v) },
+      title: v.title,
+      description: v.description,
+      days: Number(v.days),
     });
-  };
 
   const wait = draft && waitingPeriod(view, { type: "Payment", ...draft });
   return (

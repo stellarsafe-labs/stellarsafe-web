@@ -90,3 +90,29 @@ test("smoke + a11y: treasury screens", async ({ page }) => {
     ).toEqual([]);
   }
 });
+
+test("a11y: forms for changing members and rules", async ({ page }) => {
+  await page.goto("/connect");
+  await page.getByRole("button", { name: /Dev Raman/ }).click();
+  await page.waitForURL("**/treasuries");
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.waitForURL(/\/t\/C/);
+  const base = page.url();
+  for (const [sub, button] of [
+    ["/members", "Add member"],
+    ["/members", "Remove Ben Lindqvist"],
+    ["/policies", "Change payment rules for USDC"],
+    ["/policies", "Add a budget"],
+    ["/policies", "Change the waiting period for rule changes"],
+    ["/policies", "Add a token"],
+  ]) {
+    await page.goto(base + sub);
+    await page.getByRole("button", { name: button }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const wide = await dialog.evaluate((d) => d.scrollWidth - d.clientWidth);
+    expect(wide, `${button} is too wide`).toBeLessThanOrEqual(0);
+    const results = await scan(page);
+    expect(results.violations.map((v) => `${button} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+  }
+});

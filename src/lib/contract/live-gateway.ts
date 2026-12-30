@@ -22,6 +22,7 @@ import {
   TreasuryNotFoundError,
   type TreasuryView,
 } from "./gateway";
+import { mentionedTokens } from "./mentioned";
 import { CONTRACT_RELEASE } from "./release";
 
 /** What an indexer knows of the entries the contract can't list. */
@@ -71,7 +72,11 @@ export class LiveGateway implements TreasuryGateway {
     const mentioned = mentionedIn(snapshot.recentProposals);
     const budgetKeys = unique([...(listed?.budgets ?? []), ...mentioned.budgets], (b) => `${b.department}:${b.token}`);
     const candidates = [...new Set([...(listed?.recipients ?? []), ...mentioned.recipients])];
-    const [budgets, allowed, infos] = await Promise.all([
+    const others = mentionedTokens(
+      snapshot.recentProposals,
+      snapshot.assets.map((a) => a.token),
+    );
+    const [budgets, allowed, infos, otherTokens] = await Promise.all([
       Promise.all(
         budgetKeys.map(async (key): Promise<TreasuryBudget | undefined> => {
           const status = await treasury.getBudget(key.department, key.token);
@@ -80,6 +85,7 @@ export class LiveGateway implements TreasuryGateway {
       ),
       Promise.all(candidates.map((r) => treasury.isRecipientAllowed(r))),
       Promise.all(snapshot.assets.map((a) => tokens.get(a.token))),
+      Promise.all(others.map((t) => tokens.get(t))),
     ]);
 
     return {
@@ -92,6 +98,7 @@ export class LiveGateway implements TreasuryGateway {
         info: infos[i],
         balance: snapshot.balances.find((b) => b.token === asset.token)?.balance,
       })),
+      otherTokens,
       budgets: budgets.filter((b) => b !== undefined).sort((a, b) => a.department - b.department),
       recipients: candidates.filter((_, i) => allowed[i]),
       listsComplete: listed?.complete ?? false,
@@ -99,6 +106,10 @@ export class LiveGateway implements TreasuryGateway {
       ledger: snapshot.ledger,
       ledgerTime: time.closeTime,
     };
+  }
+
+  getToken(id: Address) {
+    return this.options.tokens.get(id);
   }
 
   async getProposals(id: Address): Promise<ProposalView[]> {
