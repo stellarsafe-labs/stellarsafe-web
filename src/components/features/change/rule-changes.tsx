@@ -1,19 +1,16 @@
 "use client";
 
-import { useState } from "react";
-import { Coins, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
+import { Coins, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { TokenInfo, TreasuryAsset, TreasuryBudget, TreasuryView } from "@/lib/contract/gateway";
+import type { TokenInfo, TreasuryAsset, TreasuryBudget } from "@/lib/contract/gateway";
 import { isStellarAddress } from "@/lib/stellar/address";
-import { getBackend } from "@/lib/treasury/backend";
-import { per, tokenDetails, tokenSymbol } from "@/lib/treasury/describe";
+import { tokenDetails, tokenSymbol } from "@/lib/treasury/describe";
 import { setAddressLabel, setDepartmentLabel } from "@/lib/treasury/labels";
 import { ChangeDialog, type ChangeProps } from "./change-dialog";
-import { AddressField, AmountField, CheckField, DurationField, TextField } from "./fields";
+import { AddressField, AmountField, CheckField, DurationField, PeriodField, PolicyFields, TextField } from "./fields";
+import { TokenPicker } from "./token-picker";
 import {
   type PolicyText,
   amountText,
@@ -39,77 +36,6 @@ const remove = (label: string) => (
 );
 
 /* ---- payments in one token ---- */
-
-function PolicyFields({
-  policy,
-  symbol,
-  onChange,
-}: {
-  policy: PolicyText;
-  symbol: string;
-  onChange: (policy: PolicyText) => void;
-}) {
-  const setLevel = (i: number, change: Partial<PolicyText["levels"][number]>) =>
-    onChange({ ...policy, levels: policy.levels.map((l, j) => (j === i ? { ...l, ...change } : l)) });
-  return (
-    <>
-      <AmountField
-        label="Largest payment allowed"
-        symbol={symbol}
-        value={policy.max}
-        onChange={(max) => onChange({ ...policy, max })}
-      />
-      <fieldset className="space-y-3">
-        <legend className="mb-2 text-sm font-medium">Approvals needed</legend>
-        <div className="grid grid-cols-[1fr_5rem_2rem] items-center gap-2 text-sm">
-          <span>Any payment</span>
-          <Input
-            aria-label="Approvals for any payment"
-            inputMode="numeric"
-            value={policy.base}
-            onChange={(e) => onChange({ ...policy, base: e.target.value })}
-          />
-        </div>
-        {policy.levels.map((level, i) => (
-          <div key={i} className="grid grid-cols-[1fr_5rem_2rem] items-center gap-2">
-            <AmountField
-              hideLabel
-              label={`Level ${i + 1}: from this amount`}
-              symbol={symbol}
-              value={level.from}
-              onChange={(from) => setLevel(i, { from })}
-            />
-            <Input
-              aria-label={`Level ${i + 1}: approvals`}
-              inputMode="numeric"
-              value={level.approvals}
-              onChange={(e) => setLevel(i, { approvals: e.target.value })}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Remove level ${i + 1}`}
-              onClick={() => onChange({ ...policy, levels: policy.levels.filter((_, j) => j !== i) })}
-            >
-              <X />
-            </Button>
-          </div>
-        ))}
-        {policy.levels.length < 7 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onChange({ ...policy, levels: [...policy.levels, { from: "", approvals: "" }] })}
-          >
-            <Plus aria-hidden /> More approvals for larger payments
-          </Button>
-        )}
-      </fieldset>
-    </>
-  );
-}
 
 export function ChangePaymentRules({ asset, ...props }: ChangeProps & { asset: TreasuryAsset }) {
   const { token, policy, info } = asset;
@@ -141,43 +67,6 @@ export function RemovePaymentRules({ asset, ...props }: ChangeProps & { asset: T
       start={{}}
       build={() => ({ type: "RemoveAssetPolicy", token: asset.token })}
     />
-  );
-}
-
-/** Look a token up before writing rules for it: amounts mean nothing without its decimals. */
-function TokenLookup({ view, onFound }: { view: TreasuryView; onFound: (info: TokenInfo) => void }) {
-  const [address, setAddress] = useState("");
-  const [busy, setBusy] = useState(false);
-  const id = address.trim();
-  const exists = view.assets.some((a) => a.token === id);
-  const find = async () => {
-    setBusy(true);
-    const info = await getBackend()
-      .gateway.getToken(id)
-      .catch(() => undefined);
-    setBusy(false);
-    if (info?.details) onFound(info);
-    else toast.error("Couldn't read a token at this address");
-  };
-  return (
-    <div className="space-y-3">
-      <TextField
-        label="Token contract address"
-        placeholder="C…"
-        value={address}
-        onChange={setAddress}
-        hint="The address of the token itself, not of a wallet that holds it."
-        error={exists ? "This treasury already has rules for this token." : undefined}
-      />
-      <Button
-        type="button"
-        variant="outline"
-        onClick={find}
-        disabled={busy || exists || !id.startsWith("C") || !isStellarAddress(id)}
-      >
-        {busy && <Loader2 className="animate-spin" aria-hidden />} Look up token
-      </Button>
-    </div>
   );
 }
 
@@ -213,7 +102,7 @@ export function AddToken(props: ChangeProps) {
             <PolicyFields policy={policy} symbol={info.details.symbol} onChange={(p) => set({ policy: p })} />
           </>
         ) : (
-          <TokenLookup view={props.view} onFound={(found) => set({ info: found })} />
+          <TokenPicker taken={props.view.assets.map((a) => a.token)} onFound={(found) => set({ info: found })} />
         )
       }
     />
@@ -264,29 +153,6 @@ export function ChangePaymentWait({ asset, ...props }: ChangeProps & { asset: Tr
 }
 
 /* ---- budgets ---- */
-
-const PERIODS = ["CalendarMonth", "CalendarQuarter", "Fixed:604800"];
-
-function PeriodField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const options = PERIODS.includes(value) ? PERIODS : [...PERIODS, value];
-  return (
-    <Field>
-      <FieldLabel htmlFor="budget-period">How often it starts again</FieldLabel>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id="budget-period" className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((o) => (
-            <SelectItem key={o} value={o}>
-              {per(parsePeriod(o)).replace(/^per/, "Every")}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </Field>
-  );
-}
 
 export function ChangeBudget({ budget, ...props }: ChangeProps & { budget: TreasuryBudget }) {
   const { view, names } = props;

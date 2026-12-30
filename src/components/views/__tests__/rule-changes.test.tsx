@@ -149,7 +149,7 @@ describe("changing rules", () => {
   it("allows a new token only after reading its name and decimals", async () => {
     const backend = await openRules();
     await press("Add a token");
-    const address = screen.getByLabelText("Token contract address");
+    const address = screen.getByLabelText("Or another token's contract address");
     await user().type(address, USDC);
     expect(screen.getByText("This treasury already has rules for this token.")).toBeInTheDocument();
     await user().clear(address);

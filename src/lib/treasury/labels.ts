@@ -99,3 +99,16 @@ export function useNames(treasuryId: string): Names {
   const labels = useSyncExternalStore(subscribe, read, () => EMPTY);
   return useMemo(() => makeNames(labels, treasuryId), [labels, treasuryId]);
 }
+
+/** Addresses this browser has names for, to pick from instead of typing one. */
+export function useKnownAddresses(): { value: string; label: string }[] {
+  const labels = useSyncExternalStore(subscribe, read, () => EMPTY);
+  return useMemo(
+    () =>
+      Object.entries({ ...(isDemo ? DEMO.addresses : {}), ...labels.addresses }).map(([value, label]) => ({
+        value,
+        label,
+      })),
+    [labels],
+  );
+}

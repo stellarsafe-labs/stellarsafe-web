@@ -2,6 +2,16 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 const PUBLIC = ["/", "/docs", "/docs/security", "/connect"];
+const SCREENS = [
+  "",
+  "/proposals",
+  "/proposals/new",
+  "/members",
+  "/policies",
+  "/transactions",
+  "/activity",
+  "/settings",
+];
 
 // The app's CSP would block the style tag below; the scan doesn't need it.
 test.use({ bypassCSP: true });
@@ -22,16 +32,7 @@ test("treasury screens fit a 375 px phone", async ({ page }) => {
   await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
   await page.waitForURL(/\/t\/C/);
   const base = page.url();
-  for (const sub of [
-    "",
-    "/proposals",
-    "/proposals/new",
-    "/members",
-    "/policies",
-    "/transactions",
-    "/activity",
-    "/settings",
-  ]) {
+  for (const sub of SCREENS) {
     await page.goto(base + sub);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -48,31 +49,18 @@ for (const path of PUBLIC) {
   });
 }
 
-test("smoke + a11y: treasury screens", async ({ page }) => {
+/** Opens the sample treasury as a member and returns its address. */
+async function openTreasury(page: Page) {
   await page.goto("/connect");
   await page.getByRole("button", { name: /Ada Okafor/ }).click();
   await page.waitForURL("**/treasuries");
   await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
   await page.waitForURL(/\/t\/C/);
-  const base = page.url();
-  const proposals = await page.evaluate(() => {
-    const data = JSON.parse(window.localStorage.getItem("stellarsafe:demo")!);
-    const [first] = Object.values<{ state: { proposals: unknown } }>(data.treasuries);
-    return Object.keys(first.state.proposals as object).length;
-  });
-  // The newest sample proposals: one of each situation.
-  const details = Array.from({ length: 8 }, (_, i) => `/proposals/${proposals - 1 - i}`);
-  for (const sub of [
-    "",
-    "/proposals",
-    "/proposals/new",
-    "/members",
-    "/policies",
-    "/transactions",
-    "/activity",
-    "/settings",
-    ...details,
-  ]) {
+  return page.url();
+}
+
+async function scanAll(page: Page, base: string, paths: string[]) {
+  for (const sub of paths) {
     await page.goto(base + sub);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     // Nothing may be wider than the screen.
@@ -89,6 +77,22 @@ test("smoke + a11y: treasury screens", async ({ page }) => {
       ),
     ).toEqual([]);
   }
+}
+
+test("smoke + a11y: treasury screens", async ({ page }) => {
+  await scanAll(page, await openTreasury(page), SCREENS);
+});
+
+test("smoke + a11y: a proposal in every situation", async ({ page }) => {
+  const base = await openTreasury(page);
+  const proposals = await page.evaluate(() => {
+    const data = JSON.parse(window.localStorage.getItem("stellarsafe:demo")!);
+    const [first] = Object.values<{ state: { proposals: unknown } }>(data.treasuries);
+    return Object.keys(first.state.proposals as object).length;
+  });
+  // The newest sample proposals: one of each situation.
+  const details = Array.from({ length: 8 }, (_, i) => `/proposals/${proposals - 1 - i}`);
+  await scanAll(page, base, details);
 });
 
 test("a11y: forms for changing members and rules", async ({ page }) => {
@@ -132,4 +136,53 @@ test("a11y: paused treasury", async ({ page }) => {
   expect(wide).toBeLessThanOrEqual(0);
   const results = await scan(page);
   expect(results.violations.map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+});
+
+test("a11y: creating a treasury, step by step", async ({ page }) => {
+  const check = async (step: string) => {
+    await expect(page.getByRole("heading", { level: 2, name: step })).toBeVisible();
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(wide, `${step} is too wide`).toBeLessThanOrEqual(0);
+    const results = await scan(page);
+    expect(results.violations.map((v) => `${step} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+  };
+  const next = () => page.getByRole("button", { name: "Continue" }).click();
+
+  await page.goto("/connect");
+  await page.getByRole("button", { name: /Guest/ }).click();
+  await page.waitForURL("**/treasuries");
+  await page.getByRole("link", { name: "Create a treasury" }).first().click();
+  await page.waitForURL("**/treasuries/new");
+  await next();
+  await expect(page.getByText("Give the treasury a name.")).toBeVisible();
+  await check("Members");
+  await page.getByLabel("Name", { exact: true }).fill("St Mary's Church");
+  await next();
+  await page.getByRole("button", { name: "USDC" }).click();
+  await page.getByLabel("Largest payment allowed").fill("500");
+  await check("Payments");
+  await next();
+  await page.getByRole("button", { name: "Add a budget" }).click();
+  await page.getByLabel("Name").fill("Building");
+  await page.getByLabel("Amount").fill("1000");
+  await check("Budgets");
+  await next();
+  await page.getByRole("button", { name: "Add a recipient" }).click();
+  await check("Recipients");
+  await page.getByRole("button", { name: "Remove Recipient 1" }).click();
+  await next();
+  await page.getByLabel("Approvals needed").fill("1");
+  await check("Rule changes");
+  await next();
+  await expect(page.getByText(/Guest can make payments of up to 500 USDC and change any rule alone/)).toBeVisible();
+  await check("Review");
+
+  await page.getByRole("button", { name: "Create treasury" }).click();
+  await page.getByRole("button", { name: "Sign and create" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.waitForURL(/\/t\/C/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "St Mary's Church" })).toBeVisible();
+  const results = await scan(page);
+  expect(results.violations.map((v) => `new treasury ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
 });
