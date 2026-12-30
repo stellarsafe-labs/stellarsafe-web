@@ -1,0 +1,191 @@
+{
+  "source": "The run on 2026-12-29 recorded in stellarsafe-contracts docs/TESTNET.md, treasury CDZOHWYXMD3MRVADMULV2AYZTTPEHWUGUHTB4QV7WPVQE6QEUQZ7NTG4. Outcomes and final state are the recorded ones; waits are the script's.",
+  "setup": {
+    "time": 1798544920,
+    "balances": { "ssusd": "200000000000" },
+    "init": {
+      "members": [
+        { "address": "alice", "roles": 7 },
+        { "address": "bob", "roles": 3 },
+        { "address": "carol", "roles": 2 },
+        { "address": "guardian", "roles": 8 }
+      ],
+      "governanceThreshold": 2,
+      "governanceDelay": 60,
+      "maxProposalTtl": 86400,
+      "allowlistEnabled": true,
+      "allowlist": ["vendor"],
+      "assetPolicies": [
+        {
+          "token": "ssusd",
+          "policy": {
+            "maxAmount": "100000000000",
+            "tiers": [
+              { "minAmount": 0, "approvals": 1 },
+              { "minAmount": "5000000000", "approvals": 2 }
+            ]
+          }
+        }
+      ],
+      "budgets": [
+        {
+          "department": 1,
+          "token": "ssusd",
+          "budget": { "limit": "50000000000", "period": { "type": "CalendarMonth" } }
+        },
+        {
+          "department": 2,
+          "token": "ssusd",
+          "budget": { "limit": "20000000000", "period": { "type": "CalendarQuarter" } }
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "the recorded testnet run ends in the recorded state",
+      "from": "docs/TESTNET.md",
+      "steps": [
+        { "do": "deposit", "by": "issuer", "token": "ssusd", "amount": "10000000000" },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "1000000000", "department": 1 },
+          "ttl": 86400
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "7500000000", "department": 1 },
+          "ttl": 86400
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "carol", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "stranger", "amount": "10000000", "department": 1 },
+          "ttl": 86400,
+          "error": "RecipientNotAllowed"
+        },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "50010000000", "department": 1 },
+          "ttl": 86400,
+          "error": "BudgetExceeded"
+        },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "4000000000", "department": 2 },
+          "ttl": 86400
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "17000000000", "department": 2 },
+          "ttl": 86400
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "carol", "id": 3 },
+        { "do": "execute", "by": "alice", "id": 3, "error": "BudgetExceeded" },
+        { "do": "cancel", "by": "bob", "id": 3 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetRecipientAllowed", "recipient": "stranger", "allowed": true },
+          "ttl": 3600
+        },
+        { "do": "approve", "by": "alice", "id": 4 },
+        { "do": "approve", "by": "bob", "id": 4 },
+        { "do": "execute", "by": "alice", "id": 4, "error": "TimelockActive" },
+        { "do": "wait", "seconds": 70 },
+        { "do": "execute", "by": "alice", "id": 4 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetPaymentTimelock",
+            "token": "ssusd",
+            "timelock": { "delayFrom": "10000000000", "delay": 60 }
+          },
+          "ttl": 3600
+        },
+        { "do": "approve", "by": "alice", "id": 5 },
+        { "do": "approve", "by": "bob", "id": 5 },
+        { "do": "wait", "seconds": 70 },
+        { "do": "execute", "by": "alice", "id": 5 },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "15000000000", "department": 2 },
+          "ttl": 86400
+        },
+        { "do": "approve", "by": "alice", "id": 6 },
+        { "do": "approve", "by": "carol", "id": 6 },
+        { "do": "execute", "by": "alice", "id": 6, "error": "TimelockActive" },
+        { "do": "wait", "seconds": 70 },
+        { "do": "execute", "by": "alice", "id": 6 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "Upgrade",
+            "wasmHash": "abababababababababababababababababababababababababababababababab"
+          },
+          "ttl": 3600
+        },
+        { "do": "approve", "by": "alice", "id": 7 },
+        { "do": "approve", "by": "bob", "id": 7 },
+        { "do": "cancel", "by": "guardian", "id": 7 },
+        {
+          "do": "propose",
+          "by": "bob",
+          "action": { "type": "Payment", "token": "ssusd", "to": "vendor", "amount": "100000000", "department": 1 },
+          "ttl": 86400
+        },
+        { "do": "approve", "by": "alice", "id": 8 },
+        { "do": "pause", "by": "guardian" },
+        { "do": "execute", "by": "alice", "id": 8, "error": "Paused" },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 3600 },
+        { "do": "approve", "by": "alice", "id": 9 },
+        { "do": "approve", "by": "bob", "id": 9 },
+        { "do": "wait", "seconds": 70 },
+        { "do": "execute", "by": "alice", "id": 9 },
+        { "do": "execute", "by": "alice", "id": 8 },
+        {
+          "do": "expect",
+          "balance": { "ssusd": "182400000000" },
+          "budget": {
+            "department": 1,
+            "token": "ssusd",
+            "limit": "50000000000",
+            "spent": "8600000000",
+            "remaining": "41400000000",
+            "window": 24323
+          },
+          "config": { "version": 3, "paused": false }
+        },
+        {
+          "do": "expect",
+          "budget": {
+            "department": 2,
+            "token": "ssusd",
+            "limit": "20000000000",
+            "spent": "19000000000",
+            "remaining": "1000000000",
+            "window": 8107
+          },
+          "timelock": { "token": "ssusd", "delayFrom": "10000000000", "delay": 60 }
+        }
+      ]
+    }
+  ]
+}

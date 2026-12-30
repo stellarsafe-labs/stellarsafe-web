@@ -1,0 +1,1820 @@
+{
+  "source": "Ported from the tests in stellarsafe-contracts contracts/treasury/src/test at v0.1.0-rc.1",
+  "setup": {
+    "time": 1792065600,
+    "balances": { "usdc": 20000 },
+    "init": {
+      "members": [
+        { "address": "alice", "roles": 7 },
+        { "address": "bob", "roles": 3 },
+        { "address": "carol", "roles": 2 },
+        { "address": "dave", "roles": 4 },
+        { "address": "guardian", "roles": 8 }
+      ],
+      "governanceThreshold": 2,
+      "governanceDelay": 0,
+      "maxProposalTtl": 2592000,
+      "allowlistEnabled": true,
+      "allowlist": ["vendor"],
+      "assetPolicies": [
+        {
+          "token": "usdc",
+          "policy": {
+            "maxAmount": 10000,
+            "tiers": [
+              { "minAmount": 0, "approvals": 1 },
+              { "minAmount": 500, "approvals": 2 },
+              { "minAmount": 5000, "approvals": 3 }
+            ]
+          }
+        }
+      ],
+      "budgets": [
+        { "department": 1, "token": "usdc", "budget": { "limit": 8000, "period": { "type": "CalendarMonth" } } },
+        {
+          "department": 2,
+          "token": "usdc",
+          "budget": { "limit": 300, "period": { "type": "Fixed", "seconds": 86400 } }
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "approval tiers apply at their boundaries",
+      "from": "payments.rs approval_tiers_apply_at_their_boundaries",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 499, "department": 1 },
+          "ttl": 604800
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 500, "department": 1 },
+          "ttl": 604800
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 4999, "department": 1 },
+          "ttl": 604800
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 5000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "expect", "state": { "id": 0, "required": 1 } },
+        { "do": "expect", "state": { "id": 1, "required": 2 } },
+        { "do": "expect", "state": { "id": 2, "required": 2 } },
+        { "do": "expect", "state": { "id": 3, "required": 3 } }
+      ]
+    },
+    {
+      "name": "payment rules are checked when proposing",
+      "from": "payments.rs rejects_*",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 0, "department": 1 },
+          "ttl": 604800,
+          "error": "InvalidAmount"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10001, "department": 1 },
+          "ttl": 604800,
+          "error": "AmountExceedsCap"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "eurc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800,
+          "error": "AssetNotAllowed"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "stranger", "amount": 1, "department": 1 },
+          "ttl": 604800,
+          "error": "RecipientNotAllowed"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 9 },
+          "ttl": 604800,
+          "error": "BudgetNotFound"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "treasury", "amount": 1, "department": 1 },
+          "ttl": 604800,
+          "error": "InvalidRecipient"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 8001, "department": 1 },
+          "ttl": 604800,
+          "error": "BudgetExceeded"
+        }
+      ]
+    },
+    {
+      "name": "lifetimes must be within bounds",
+      "from": "payments.rs ttl_must_be_within_bounds",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 0,
+          "error": "InvalidTtl"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 2592001,
+          "error": "InvalidTtl"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 2592000
+        }
+      ]
+    },
+    {
+      "name": "only the right roles can act",
+      "from": "security.rs only_*",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "carol",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800,
+          "error": "Unauthorized"
+        },
+        {
+          "do": "propose",
+          "by": "stranger",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800,
+          "error": "Unauthorized"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "dave", "id": 0, "error": "Unauthorized" },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "execute", "by": "bob", "id": 0, "error": "Unauthorized" },
+        { "do": "execute", "by": "dave", "id": 0 },
+        { "do": "pause", "by": "alice", "error": "Unauthorized" },
+        { "do": "pause", "by": "vendor", "error": "Unauthorized" }
+      ]
+    },
+    {
+      "name": "duplicate approvals are rejected",
+      "from": "approvals.rs duplicate_approval_is_rejected",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 600, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "alice", "id": 0, "error": "AlreadyApproved" },
+        { "do": "expect", "state": { "id": 0, "approvals": 1 } }
+      ]
+    },
+    {
+      "name": "a revoked approval no longer counts",
+      "from": "approvals.rs revoked_approval_no_longer_counts",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 600, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "revoke", "by": "bob", "id": 0, "error": "NotApproved" },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "revoke", "by": "bob", "id": 0 },
+        { "do": "expect", "state": { "id": 0, "approvals": 1 } },
+        { "do": "execute", "by": "dave", "id": 0, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 }
+      ]
+    },
+    {
+      "name": "unknown proposals are reported",
+      "from": "approvals.rs unknown_proposal_is_reported",
+      "steps": [
+        { "do": "approve", "by": "alice", "id": 99, "error": "ProposalNotFound" },
+        { "do": "execute", "by": "alice", "id": 99, "error": "ProposalNotFound" },
+        { "do": "cancel", "by": "alice", "id": 99, "error": "ProposalNotFound" }
+      ]
+    },
+    {
+      "name": "expiry is exclusive",
+      "from": "approvals.rs expiry_is_exclusive_at_expires_at",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "setTime", "time": 1792670399 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "setTime", "time": 1792670400 },
+        { "do": "execute", "by": "dave", "id": 0, "error": "ProposalExpired" },
+        { "do": "approve", "by": "carol", "id": 0, "error": "ProposalExpired" },
+        { "do": "revoke", "by": "bob", "id": 0, "error": "ProposalExpired" },
+        { "do": "expect", "state": { "id": 0, "status": "Expired", "blockedBy": "ProposalExpired" } }
+      ]
+    },
+    {
+      "name": "an expired proposal can still be cancelled",
+      "from": "approvals.rs expired_proposal_can_be_cancelled_for_cleanup",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "wait", "seconds": 604800 },
+        { "do": "cancel", "by": "alice", "id": 0 },
+        { "do": "expect", "state": { "id": 0, "status": "Cancelled", "blockedBy": "ProposalNotPending" } }
+      ]
+    },
+    {
+      "name": "unrelated changes keep payment approvals",
+      "from": "approvals.rs unrelated_config_change_keeps_payment_approvals",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 600, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "SetAllowlistEnabled", "enabled": true }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "erin", "roles": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "expect", "config": { "version": 2 } },
+        { "do": "expect", "state": { "id": 0, "approvals": 2 } },
+        { "do": "execute", "by": "dave", "id": 0 },
+        { "do": "expect", "balance": { "usdc": 19400 } }
+      ]
+    },
+    {
+      "name": "changing a token's policy resets its approvals",
+      "from": "approvals.rs asset_policy_change_invalidates_payment_approvals",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 600, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 10000,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 500, "approvals": 2 },
+                { "minAmount": 5000, "approvals": 3 }
+              ]
+            }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "expect", "state": { "id": 0, "approvals": 0 } },
+        { "do": "execute", "by": "dave", "id": 0, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 }
+      ]
+    },
+    {
+      "name": "changing any budget of a token resets its approvals",
+      "from": "approvals.rs budget_change_invalidates_payment_approvals_in_that_token",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetBudget",
+            "department": 2,
+            "token": "usdc",
+            "budget": { "limit": 1000, "period": { "type": "Fixed", "seconds": 86400 } }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "expect", "state": { "id": 0, "approvals": 0 } }
+      ]
+    },
+    {
+      "name": "changing another token keeps approvals",
+      "from": "approvals.rs other_token_change_keeps_payment_approvals",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "eurc",
+            "policy": {
+              "maxAmount": 10000,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 500, "approvals": 2 },
+                { "minAmount": 5000, "approvals": 3 }
+              ]
+            }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetBudget",
+            "department": 1,
+            "token": "eurc",
+            "budget": { "limit": 1, "period": { "type": "CalendarMonth" } }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "expect", "state": { "id": 0, "approvals": 1 } }
+      ]
+    },
+    {
+      "name": "any executed change resets approvals on other changes",
+      "from": "approvals.rs any_governance_execution_invalidates_governance_approvals",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAllowlistEnabled", "enabled": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "expect", "state": { "id": 0, "approvals": 0 } },
+        { "do": "execute", "by": "alice", "id": 0, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 }
+      ]
+    },
+    {
+      "name": "a removed member's approval does not count",
+      "from": "approvals.rs removed_member_approval_does_not_count",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "erin", "roles": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 600, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "carol", "id": 1 },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "carol" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "carol", "id": 1, "error": "Unauthorized" },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "approvals": 1 } },
+        { "do": "approve", "by": "erin", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1 }
+      ]
+    },
+    {
+      "name": "budgets add up and block overspending",
+      "from": "budgets.rs monthly_budget_accumulates_and_blocks_overspend",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 4000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 3500, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1 },
+        { "do": "expect", "budget": { "department": 1, "token": "usdc", "spent": 7500, "remaining": 500 } },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 501, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2, "error": "BudgetExceeded" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 500, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "bob", "id": 3 },
+        { "do": "execute", "by": "dave", "id": 3 },
+        { "do": "expect", "budget": { "department": 1, "token": "usdc", "remaining": 0 } }
+      ]
+    },
+    {
+      "name": "a monthly budget resets at the UTC month boundary",
+      "from": "budgets.rs monthly_budget_resets_exactly_at_utc_month_boundary",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 8000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "approve", "by": "carol", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 },
+        { "do": "setTime", "time": 1793491199 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1, "error": "BudgetExceeded" },
+        { "do": "setTime", "time": 1793491200 },
+        { "do": "execute", "by": "dave", "id": 1 },
+        { "do": "expect", "budget": { "department": 1, "token": "usdc", "spent": 1 } }
+      ]
+    },
+    {
+      "name": "a quarterly budget resets on 1 January",
+      "from": "budgets.rs quarterly_budget_resets_exactly_at_2027_01_01",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetBudget",
+            "department": 1,
+            "token": "usdc",
+            "budget": { "limit": 8000, "period": { "type": "CalendarQuarter" } }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 5000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "approve", "by": "carol", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1 },
+        { "do": "setTime", "time": 1793491200 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 3000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2 },
+        { "do": "setTime", "time": 1798761599 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "execute", "by": "dave", "id": 3, "error": "BudgetExceeded" },
+        { "do": "setTime", "time": 1798761600 },
+        { "do": "execute", "by": "dave", "id": 3 },
+        {
+          "do": "expect",
+          "budget": { "department": 1, "token": "usdc", "spent": 1, "remaining": 7999, "window": 8108 }
+        }
+      ]
+    },
+    {
+      "name": "a fixed budget resets each window",
+      "from": "budgets.rs fixed_daily_budget_resets_each_utc_day",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 300, "department": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1, "error": "BudgetExceeded" },
+        { "do": "wait", "seconds": 43200 },
+        { "do": "execute", "by": "dave", "id": 1 },
+        { "do": "expect", "budget": { "department": 2, "token": "usdc", "spent": 1 } }
+      ]
+    },
+    {
+      "name": "removing a budget does not reset what was spent",
+      "from": "budgets.rs removing_and_readding_budget_keeps_spend_in_same_window",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 8000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "approve", "by": "carol", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "RemoveBudget", "department": 1, "token": "usdc" },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800,
+          "error": "BudgetNotFound"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetBudget",
+            "department": 1,
+            "token": "usdc",
+            "budget": { "limit": 8000, "period": { "type": "CalendarMonth" } }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "expect", "budget": { "department": 1, "token": "usdc", "spent": 8000 } }
+      ]
+    },
+    {
+      "name": "a budget can be lowered below what was spent",
+      "from": "budgets.rs lowering_budget_below_spent_blocks_further_payments",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 4000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetBudget",
+            "department": 1,
+            "token": "usdc",
+            "budget": { "limit": 3000, "period": { "type": "CalendarMonth" } }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "expect", "budget": { "department": 1, "token": "usdc", "remaining": 0 } },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2, "error": "BudgetExceeded" }
+      ]
+    },
+    {
+      "name": "changes wait for the governance delay",
+      "from": "timelock.rs governance_waits_for_the_delay",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAllowlistEnabled", "enabled": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": 1792238400, "blockedBy": "TimelockActive" } },
+        { "do": "setTime", "time": 1792238399 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "TimelockActive" },
+        { "do": "setTime", "time": 1792238400 },
+        { "do": "expect", "state": { "id": 1, "blockedBy": null } },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "expect", "config": { "allowlistEnabled": false } }
+      ]
+    },
+    {
+      "name": "extra approvals do not restart the delay",
+      "from": "timelock.rs reaching_threshold_emits_ready_event_once",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": null } },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "wait", "seconds": 86400 },
+        { "do": "approve", "by": "carol", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": 1792238400 } },
+        { "do": "revoke", "by": "carol", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": 1792238400 } }
+      ]
+    },
+    {
+      "name": "dropping below the threshold restarts the delay",
+      "from": "timelock.rs dropping_below_threshold_restarts_the_timelock",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "wait", "seconds": 86400 },
+        { "do": "revoke", "by": "bob", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": null } },
+        { "do": "wait", "seconds": 86400 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": 1792411200 } },
+        { "do": "setTime", "time": 1792238400 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "TimelockActive" },
+        { "do": "setTime", "time": 1792411200 },
+        { "do": "execute", "by": "alice", "id": 1 }
+      ]
+    },
+    {
+      "name": "a delay from before another change is ignored",
+      "from": "timelock.rs stale_ready_time_from_older_epoch_is_ignored",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAllowlistEnabled", "enabled": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "setTime", "time": 1792238400 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "expect", "state": { "id": 1, "readyAt": null } },
+        { "do": "execute", "by": "alice", "id": 1, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "TimelockActive" },
+        { "do": "wait", "seconds": 172800 },
+        { "do": "execute", "by": "alice", "id": 1 }
+      ]
+    },
+    {
+      "name": "a change must stay open longer than the delay",
+      "from": "timelock.rs governance_ttl_must_outlive_the_delay",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 172800, "error": "InvalidTtl" },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 172801 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1, "department": 1 },
+          "ttl": 60
+        }
+      ]
+    },
+    {
+      "name": "delay bounds are enforced",
+      "from": "timelock.rs delay_bounds_are_enforced",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 2678400 },
+          "ttl": 604800,
+          "error": "InvalidDelay"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 2592000 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "InvalidDelay" },
+        { "do": "propose", "by": "alice", "action": { "type": "SetGovernanceDelay", "seconds": 86400 }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "propose", "by": "alice", "action": { "type": "SetMaxProposalTtl", "seconds": 3600 }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "wait", "seconds": 86400 },
+        { "do": "execute", "by": "alice", "id": 2, "error": "InvalidDelay" }
+      ]
+    },
+    {
+      "name": "an approval that starts a too late delay is rejected",
+      "from": "timelock.rs approval_that_would_start_a_too_late_timelock_is_rejected",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 259200 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "setTime", "time": 1792152000 },
+        { "do": "expect", "state": { "id": 1, "blockedBy": "TimelockOutlivesProposal" } },
+        { "do": "approve", "by": "bob", "id": 1, "error": "TimelockOutlivesProposal" },
+        { "do": "expect", "state": { "id": 1, "readyAt": null } },
+        { "do": "setTime", "time": 1792151999 },
+        { "do": "expect", "state": { "id": 1, "blockedBy": "InsufficientApprovals" } },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": 1792324799 } },
+        { "do": "setTime", "time": 1792324799 },
+        { "do": "execute", "by": "dave", "id": 1 }
+      ]
+    },
+    {
+      "name": "guardians can veto a scheduled change",
+      "from": "timelock.rs guardian_can_veto_queued_governance",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "Upgrade",
+            "wasmHash": "0909090909090909090909090909090909090909090909090909090909090909"
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "cancel", "by": "guardian", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "status": "Cancelled" } }
+      ]
+    },
+    {
+      "name": "guardians cannot veto changes to a guardian",
+      "from": "timelock.rs guardian_cannot_veto_actions_targeting_a_guardian",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceDelay", "seconds": 172800 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "guardian" }, "ttl": 604800 },
+        { "do": "cancel", "by": "guardian", "id": 1, "error": "Unauthorized" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "UpdateMember", "member": "guardian", "roles": 2 },
+          "ttl": 604800
+        },
+        { "do": "cancel", "by": "guardian", "id": 2, "error": "Unauthorized" },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "dave" }, "ttl": 604800 },
+        { "do": "cancel", "by": "guardian", "id": 3 }
+      ]
+    },
+    {
+      "name": "other members cannot cancel someone else's proposal",
+      "from": "security.rs other_members_cannot_cancel_someone_elses_proposal",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "cancel", "by": "bob", "id": 0, "error": "Unauthorized" },
+        { "do": "cancel", "by": "carol", "id": 0, "error": "Unauthorized" },
+        { "do": "cancel", "by": "dave", "id": 0, "error": "Unauthorized" },
+        { "do": "cancel", "by": "vendor", "id": 0, "error": "Unauthorized" },
+        { "do": "cancel", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "alice", "id": 0, "error": "ProposalNotPending" },
+        { "do": "execute", "by": "dave", "id": 0, "error": "ProposalNotPending" },
+        { "do": "cancel", "by": "alice", "id": 0, "error": "ProposalNotPending" }
+      ]
+    },
+    {
+      "name": "large payments wait to the second",
+      "from": "timelock.rs payment_at_the_threshold_waits_to_the_second",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetPaymentTimelock",
+            "token": "usdc",
+            "timelock": { "delayFrom": 1000, "delay": 86400 }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 999, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "expect", "state": { "id": 1, "readyAt": null, "blockedBy": null } },
+        { "do": "execute", "by": "dave", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "wait", "seconds": 10 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "expect", "state": { "id": 2, "readyAt": 1792152010, "blockedBy": "TimelockActive" } },
+        { "do": "setTime", "time": 1792152009 },
+        { "do": "execute", "by": "dave", "id": 2, "error": "TimelockActive" },
+        { "do": "setTime", "time": 1792152010 },
+        { "do": "execute", "by": "dave", "id": 2 }
+      ]
+    },
+    {
+      "name": "losing an approver restarts the payment delay",
+      "from": "timelock.rs losing_an_approver_restarts_the_payment_timelock",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetPaymentTimelock",
+            "token": "usdc",
+            "timelock": { "delayFrom": 1000, "delay": 86400 }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "erin", "roles": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "UpdateMember", "member": "bob", "roles": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "bob", "id": 3 },
+        { "do": "execute", "by": "alice", "id": 3 },
+        { "do": "setTime", "time": 1792152000 },
+        { "do": "execute", "by": "dave", "id": 2, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "carol", "id": 2 },
+        { "do": "expect", "state": { "id": 2, "readyAt": 1792238400 } },
+        { "do": "execute", "by": "dave", "id": 2, "error": "TimelockActive" },
+        { "do": "setTime", "time": 1792238400 },
+        { "do": "execute", "by": "dave", "id": 2 }
+      ]
+    },
+    {
+      "name": "a new payment delay applies to payments already approved",
+      "from": "timelock.rs payment_approved_before_the_timelock_must_still_wait",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetPaymentTimelock",
+            "token": "usdc",
+            "timelock": { "delayFrom": 1000, "delay": 86400 }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 0, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0, "error": "TimelockActive" },
+        { "do": "wait", "seconds": 86400 },
+        { "do": "execute", "by": "dave", "id": 0 }
+      ]
+    },
+    {
+      "name": "a payment delay can be removed once",
+      "from": "timelock.rs removing_the_payment_timelock_lifts_the_delay",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetPaymentTimelock",
+            "token": "usdc",
+            "timelock": { "delayFrom": 1000, "delay": 86400 }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "RemovePaymentTimelock", "token": "usdc" },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 1000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "RemovePaymentTimelock", "token": "usdc" },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "bob", "id": 3 },
+        { "do": "execute", "by": "alice", "id": 3, "error": "NotConfigured" }
+      ]
+    },
+    {
+      "name": "payment delay bounds are enforced",
+      "from": "timelock.rs payment_timelock_bounds_are_enforced",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetPaymentTimelock", "token": "usdc", "timelock": { "delayFrom": 0, "delay": 86400 } },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetPaymentTimelock", "token": "usdc", "timelock": { "delayFrom": 1, "delay": 0 } },
+          "ttl": 604800,
+          "error": "InvalidDelay"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetPaymentTimelock", "token": "usdc", "timelock": { "delayFrom": 1, "delay": 2592001 } },
+          "ttl": 604800,
+          "error": "InvalidDelay"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetPaymentTimelock", "token": "usdc", "timelock": { "delayFrom": 1, "delay": 2592000 } },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "InvalidDelay" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetPaymentTimelock", "token": "usdc", "timelock": { "delayFrom": 1, "delay": 2591999 } },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetMaxProposalTtl", "seconds": 2591999 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2, "error": "InvalidDelay" }
+      ]
+    },
+    {
+      "name": "an approver cannot execute when execution is independent",
+      "from": "independence.rs executor_whose_approval_counts_cannot_execute_a_payment",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetIndependentExecutor", "enabled": true },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 100, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "ExecutorApproved" },
+        { "do": "execute", "by": "dave", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAllowlistEnabled", "enabled": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2, "error": "ExecutorApproved" },
+        { "do": "execute", "by": "dave", "id": 2 }
+      ]
+    },
+    {
+      "name": "a stale or revoked approval does not block the executor",
+      "from": "independence.rs stale_or_revoked_approval_does_not_block_the_executor",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetIndependentExecutor", "enabled": true },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 100, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 10000,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 500, "approvals": 2 },
+                { "minAmount": 5000, "approvals": 3 }
+              ]
+            }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 100, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "revoke", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "carol", "id": 3 },
+        { "do": "execute", "by": "alice", "id": 3 }
+      ]
+    },
+    {
+      "name": "independent execution needs an independent executor",
+      "from": "independence.rs cannot_*",
+      "steps": [
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "dave" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetIndependentExecutor", "enabled": true },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "NoIndependentExecutor" },
+        { "do": "cancel", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 10000,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 500, "approvals": 2 }
+              ]
+            }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetIndependentExecutor", "enabled": true },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "bob", "id": 3 },
+        { "do": "execute", "by": "alice", "id": 3 },
+        { "do": "expect", "independentExecutor": true }
+      ]
+    },
+    {
+      "name": "a failed change reverts completely",
+      "from": "governance.rs failed_governance_execution_reverts_completely",
+      "steps": [
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "carol" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "InvalidThreshold" },
+        { "do": "expect", "state": { "id": 0, "status": "Pending" } },
+        { "do": "expect", "config": { "version": 0 } }
+      ]
+    },
+    {
+      "name": "the last executor cannot be removed",
+      "from": "governance.rs cannot_remove_last_executor",
+      "steps": [
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "dave" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "UpdateMember", "member": "alice", "roles": 3 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "MissingRequiredRole" }
+      ]
+    },
+    {
+      "name": "membership changes are checked",
+      "from": "governance.rs add_existing_member_fails, update_or_remove_unknown_member_fails, invalid_roles_rejected_at_proposal_time",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "bob", "roles": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "MemberExists" },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "stranger" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "MemberNotFound" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "UpdateMember", "member": "stranger", "roles": 2 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2, "error": "MemberNotFound" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "erin", "roles": 0 },
+          "ttl": 604800,
+          "error": "InvalidRoles"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "erin", "roles": 16 },
+          "ttl": 604800,
+          "error": "InvalidRoles"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "AddMember", "member": "treasury", "roles": 2 },
+          "ttl": 604800,
+          "error": "InvalidMember"
+        }
+      ]
+    },
+    {
+      "name": "the approval threshold has bounds",
+      "from": "governance.rs governance_threshold_bounds",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceThreshold", "threshold": 0 },
+          "ttl": 604800,
+          "error": "InvalidThreshold"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceThreshold", "threshold": 4 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "InvalidThreshold" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetGovernanceThreshold", "threshold": 3 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAllowlistEnabled", "enabled": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2, "error": "InsufficientApprovals" },
+        { "do": "approve", "by": "carol", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 }
+      ]
+    },
+    {
+      "name": "malformed policies are rejected",
+      "from": "governance.rs invalid_policies_are_rejected",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": { "maxAmount": 0, "tiers": [{ "minAmount": 0, "approvals": 1 }] }
+          },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAssetPolicy", "token": "usdc", "policy": { "maxAmount": 100, "tiers": [] } },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": { "maxAmount": 100, "tiers": [{ "minAmount": 1, "approvals": 1 }] }
+          },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": { "maxAmount": 100, "tiers": [{ "minAmount": 0, "approvals": 0 }] }
+          },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 100,
+              "tiers": [
+                { "minAmount": 0, "approvals": 2 },
+                { "minAmount": 50, "approvals": 1 }
+              ]
+            }
+          },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 100,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 0, "approvals": 2 }
+              ]
+            }
+          },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 100,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 101, "approvals": 2 }
+              ]
+            }
+          },
+          "ttl": 604800,
+          "error": "InvalidPolicy"
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": { "maxAmount": 100, "tiers": [{ "minAmount": 0, "approvals": 4 }] }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "InvalidThreshold" }
+      ]
+    },
+    {
+      "name": "removing a policy blocks pending payments",
+      "from": "governance.rs removing_policy_blocks_pending_payments",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveAssetPolicy", "token": "usdc" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0, "error": "AssetNotAllowed" },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveAssetPolicy", "token": "usdc" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2, "error": "NotConfigured" }
+      ]
+    },
+    {
+      "name": "the allowlist is checked again when paying",
+      "from": "governance.rs allowlist_management",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetRecipientAllowed", "recipient": "shop", "allowed": true },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "shop", "amount": 1, "department": 1 },
+          "ttl": 604800
+        },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetRecipientAllowed", "recipient": "shop", "allowed": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1, "error": "RecipientNotAllowed" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "SetAllowlistEnabled", "enabled": false },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "bob", "id": 3 },
+        { "do": "execute", "by": "alice", "id": 3 },
+        { "do": "execute", "by": "dave", "id": 1 },
+        { "do": "expect", "balance": { "usdc": 19999 } }
+      ]
+    },
+    {
+      "name": "an upgrade to unknown code reverts",
+      "from": "governance.rs upgrade_to_unknown_wasm_reverts",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "Upgrade",
+            "wasmHash": "0101010101010101010101010101010101010101010101010101010101010101"
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0, "error": "any" },
+        { "do": "expect", "state": { "id": 0, "status": "Pending" } }
+      ]
+    },
+    {
+      "name": "a pause blocks payments but not changes",
+      "from": "security.rs guardian_pause_blocks_payments_but_not_governance",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "pause", "by": "guardian" },
+        { "do": "expect", "config": { "paused": true } },
+        { "do": "expect", "state": { "id": 0, "blockedBy": "Paused" } },
+        { "do": "execute", "by": "dave", "id": 0, "error": "Paused" },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "execute", "by": "alice", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 0 }
+      ]
+    },
+    {
+      "name": "a rogue guardian can be removed while paused",
+      "from": "security.rs rogue_guardian_can_be_removed_while_paused",
+      "steps": [
+        { "do": "pause", "by": "guardian" },
+        { "do": "propose", "by": "alice", "action": { "type": "RemoveMember", "member": "guardian" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        { "do": "pause", "by": "guardian", "error": "Unauthorized" },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2 }
+      ]
+    },
+    {
+      "name": "old approvals cannot bypass a tighter policy",
+      "from": "security.rs approvals_cannot_be_carried_across_policy_change_to_bypass_tiers",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 400, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetAssetPolicy",
+            "token": "usdc",
+            "policy": {
+              "maxAmount": 10000,
+              "tiers": [
+                { "minAmount": 0, "approvals": 1 },
+                { "minAmount": 100, "approvals": 2 },
+                { "minAmount": 5000, "approvals": 3 }
+              ]
+            }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "expect", "state": { "id": 0, "required": 2 } },
+        { "do": "execute", "by": "dave", "id": 0, "error": "InsufficientApprovals" }
+      ]
+    },
+    {
+      "name": "proposals can only run once",
+      "from": "security.rs payment_cannot_be_executed_twice, governance_cannot_be_executed_twice",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 10, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0 },
+        { "do": "execute", "by": "dave", "id": 0, "error": "ProposalNotPending" },
+        { "do": "propose", "by": "alice", "action": { "type": "Unpause" }, "ttl": 604800 },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1 },
+        { "do": "execute", "by": "alice", "id": 1, "error": "ProposalNotPending" }
+      ]
+    },
+    {
+      "name": "a payment above the balance reverts and stays open",
+      "from": "payments.rs insufficient_treasury_balance_reverts_and_keeps_proposal_pending",
+      "steps": [
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": {
+            "type": "SetBudget",
+            "department": 1,
+            "token": "usdc",
+            "budget": { "limit": 50000, "period": { "type": "CalendarMonth" } }
+          },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 0 },
+        { "do": "approve", "by": "bob", "id": 0 },
+        { "do": "execute", "by": "alice", "id": 0 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 8000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 1 },
+        { "do": "approve", "by": "bob", "id": 1 },
+        { "do": "approve", "by": "carol", "id": 1 },
+        { "do": "execute", "by": "dave", "id": 1 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 8000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 2 },
+        { "do": "approve", "by": "bob", "id": 2 },
+        { "do": "approve", "by": "carol", "id": 2 },
+        { "do": "execute", "by": "dave", "id": 2 },
+        {
+          "do": "propose",
+          "by": "alice",
+          "action": { "type": "Payment", "token": "usdc", "to": "vendor", "amount": 8000, "department": 1 },
+          "ttl": 604800
+        },
+        { "do": "approve", "by": "alice", "id": 3 },
+        { "do": "approve", "by": "bob", "id": 3 },
+        { "do": "approve", "by": "carol", "id": 3 },
+        { "do": "execute", "by": "dave", "id": 3, "error": "any" },
+        { "do": "expect", "state": { "id": 3, "status": "Pending" } },
+        { "do": "expect", "balance": { "usdc": 4000 } }
+      ]
+    }
+  ]
+}
