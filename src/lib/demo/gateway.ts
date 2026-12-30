@@ -8,7 +8,6 @@ import {
   TreasuryNotFoundError,
   type TreasuryView,
 } from "@/lib/contract/gateway";
-import { mentionedTokens } from "@/lib/contract/mentioned";
 import { TreasurySimulator } from "@/lib/contract/simulator";
 import { DEMO_TOKENS, demoContract } from "./people";
 import { type DemoData, type DemoStore, type DemoTreasury, ledgerAt, randomHash, toSeconds } from "./store";
@@ -30,34 +29,8 @@ export class DemoGateway implements TreasuryGateway {
 
   async getTreasury(id: Address): Promise<TreasuryView> {
     await wait(200);
-    const { sim, state } = this.open(this.store.read(), id);
-    const now = this.store.now();
-    const view: TreasuryView = {
-      id,
-      config: state.config,
-      members: state.members,
-      independentExecutor: state.independentExecutor,
-      assets: state.assets.map((token) => ({
-        token,
-        policy: state.policies[token],
-        timelock: state.timelocks[token],
-        info: tokenInfo(token),
-        balance: state.balances[token] ?? 0n,
-      })),
-      otherTokens: mentionedTokens(state.proposals, state.assets).map(tokenInfo),
-      budgets: Object.keys(state.budgets)
-        .map((key) => {
-          const [department, token] = key.split(":");
-          return { department: Number(department), token, ...sim.getBudget(Number(department), token)! };
-        })
-        .sort((a, b) => a.department - b.department),
-      recipients: state.allowlist,
-      listsComplete: true,
-      proposalCount: state.nextId,
-      ledger: ledgerAt(now),
-      ledgerTime: toSeconds(now),
-    };
-    return structuredClone(view);
+    const { sim } = this.open(this.store.read(), id);
+    return structuredClone(sim.view(tokenInfo, ledgerAt(this.store.now())));
   }
 
   async getToken(id: Address) {

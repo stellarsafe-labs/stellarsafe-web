@@ -25,7 +25,8 @@ import {
   requiredApprovals,
   toRoleMask,
 } from "@stellarsafe/sdk";
-import type { TreasuryView } from "./gateway";
+import type { TokenInfo, TreasuryView } from "./gateway";
+import { mentionedTokens } from "./mentioned";
 
 /**
  * An in-memory copy of the `stellarsafe-contracts` treasury (v0.1.0-rc.1), for demo mode.
@@ -152,6 +153,36 @@ export class TreasurySimulator {
     public state: TreasuryState,
     private readonly now: () => bigint,
   ) {}
+
+  /** The state as the screens show it. */
+  view(tokenInfo: (id: Address) => TokenInfo, ledger: number): TreasuryView {
+    const { state } = this;
+    return {
+      id: state.id,
+      config: state.config,
+      members: state.members,
+      independentExecutor: state.independentExecutor,
+      assets: state.assets.map((token) => ({
+        token,
+        policy: state.policies[token],
+        timelock: state.timelocks[token],
+        info: tokenInfo(token),
+        balance: state.balances[token] ?? 0n,
+      })),
+      otherTokens: mentionedTokens(state.proposals, state.assets).map(tokenInfo),
+      budgets: Object.keys(state.budgets)
+        .map((key) => {
+          const [department, token] = key.split(":");
+          return { department: Number(department), token, ...this.getBudget(Number(department), token)! };
+        })
+        .sort((a, b) => a.department - b.department),
+      recipients: state.allowlist,
+      listsComplete: true,
+      proposalCount: state.nextId,
+      ledger,
+      ledgerTime: this.now(),
+    };
+  }
 
   /** The contract's constructor. */
   static deploy(id: Address, init: InitConfig, now: () => bigint): TreasurySimulator {

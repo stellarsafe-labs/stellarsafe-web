@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useMe, useTreasury, useTreasuryId } from "@/lib/query/hooks";
 import { ROLE_TEXT, plural } from "@/lib/treasury/describe";
 import { setAddressLabel, useNames } from "@/lib/treasury/labels";
+import { memberWarnings } from "@/lib/treasury/warnings";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
 const ROLES = Object.keys(ROLE_BITS) as RoleName[];
@@ -29,10 +30,6 @@ export function MembersView() {
 
   const canPropose = !!me && hasRole(me.roles, "Proposer");
   const count = (role: RoleName) => view.members.filter((m) => hasRole(m.roles, role)).length;
-  const mostNeeded = Math.max(
-    view.config.governanceThreshold,
-    ...view.assets.flatMap((a) => a.policy.tiers.map((t) => t.approvals)),
-  );
 
   return (
     <>
@@ -59,15 +56,9 @@ export function MembersView() {
         ))}
       </div>
 
-      {count("Approver") <= mostNeeded && (
-        <Warning>
-          Some proposals need {plural(mostNeeded, "approval")}, and there are {plural(count("Approver"), "approver")}.
-          If one is away or loses their key, those proposals get stuck. A spare approver prevents that.
-        </Warning>
-      )}
-      {count("Guardian") === 0 && (
-        <Warning>There is no guardian, so nobody can stop a wrong proposal or pause payments in an emergency.</Warning>
-      )}
+      {memberWarnings(view).map((w) => (
+        <Warning key={w}>{w}</Warning>
+      ))}
 
       <Card className="py-0">
         <CardContent className="px-0">

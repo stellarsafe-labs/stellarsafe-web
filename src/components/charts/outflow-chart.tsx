@@ -52,6 +52,10 @@ export function OutflowChart({
     return buckets.map((b) => ({ ...b, outflow: Math.round(b.outflow * 100) / 100 }));
   }, [payments, decimals, now, months]);
 
+  if (data.every((d) => d.payments === 0)) {
+    return <p className="text-muted-foreground py-6 text-center text-sm">No payments in the last {months} months.</p>;
+  }
+
   const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
   return (

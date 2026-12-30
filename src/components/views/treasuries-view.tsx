@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CirclePause, Landmark, Search, Wallet } from "lucide-react";
+import { CirclePause, Plus, Landmark, Search, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,11 +19,18 @@ export function TreasuriesView() {
   const list = useMyTreasuries();
 
   const actions = (
-    <Button asChild variant="outline">
-      <Link href="/treasuries/join">
-        <Search aria-hidden /> Open by address
-      </Link>
-    </Button>
+    <>
+      <Button asChild variant="outline">
+        <Link href="/treasuries/join">
+          <Search aria-hidden /> Open by address
+        </Link>
+      </Button>
+      <Button asChild>
+        <Link href="/treasuries/new">
+          <Plus aria-hidden /> Create a treasury
+        </Link>
+      </Button>
+    </>
   );
 
   if (status === "restoring") return <Skeleton className="h-64" />;
@@ -64,10 +71,10 @@ export function TreasuriesView() {
             </EmptyMedia>
             <EmptyTitle>No treasuries yet</EmptyTitle>
             <EmptyDescription>
-              If you belong to one already, open it by its address. It will show up here from then on.
+              Create one, or open one you belong to by its address. It will show up here from then on.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent className="flex-row justify-center">{actions}</EmptyContent>
+          <EmptyContent className="flex-row flex-wrap justify-center">{actions}</EmptyContent>
         </Empty>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

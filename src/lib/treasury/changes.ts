@@ -1,4 +1,11 @@
-import { type Action, type KnownAction, type Member, describeContractError, hasRole } from "@stellarsafe/sdk";
+import {
+  type Action,
+  type ContractErrorName,
+  type KnownAction,
+  type Member,
+  describeContractError,
+  hasRole,
+} from "@stellarsafe/sdk";
 import type { ProposalView, TreasuryView } from "@/lib/contract/gateway";
 import { TreasurySimulator } from "@/lib/contract/simulator";
 import { type Context, actionChanges, plural } from "./describe";
@@ -6,7 +13,7 @@ import { type Context, actionChanges, plural } from "./describe";
 /** An action that changes the treasury's rules. */
 export type Change = Exclude<KnownAction, { type: "Payment" }>;
 
-const approverCount = (members: readonly Member[]) => members.filter((m) => hasRole(m.roles, "Approver")).length;
+export const approverCount = (members: readonly Member[]) => members.filter((m) => hasRole(m.roles, "Approver")).length;
 
 /** The approvers left once a change is applied. */
 function approversAfter(view: TreasuryView, action: Action): number {
@@ -20,18 +27,13 @@ function approversAfter(view: TreasuryView, action: Action): number {
   }
 }
 
-/** Why the contract would refuse to carry out a change as things stand. Undefined if it wouldn't. */
-export function changeProblem(view: TreasuryView, action: Exclude<Action, { type: "Payment" }>): string | undefined {
-  const error = TreasurySimulator.check(view, action);
+/** Why the contract refuses these rules, in plain words. */
+export function ruleProblem(error: ContractErrorName, approvers: number): string {
   switch (error) {
-    case undefined:
-      return undefined;
     case "MissingRequiredRole":
       return "A treasury always needs at least one proposer, one approver and one executor.";
-    case "InvalidThreshold": {
-      const approvers = approversAfter(view, action);
+    case "InvalidThreshold":
       return `There would be ${plural(approvers, "approver")}, but some proposals would need more approvals than that.`;
-    }
     case "NoIndependentExecutor":
       return "Someone who didn't approve has to carry out each proposal, and with these members that isn't always possible.";
     case "InvalidPolicy":
@@ -45,6 +47,12 @@ export function changeProblem(view: TreasuryView, action: Exclude<Action, { type
     default:
       return describeContractError(error);
   }
+}
+
+/** Why the contract would refuse to carry out a change as things stand. Undefined if it wouldn't. */
+export function changeProblem(view: TreasuryView, action: Exclude<Action, { type: "Payment" }>): string | undefined {
+  const error = TreasurySimulator.check(view, action);
+  return error && ruleProblem(error, approversAfter(view, action));
 }
 
 /** Whether a change would leave everything as it is. */
