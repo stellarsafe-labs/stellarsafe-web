@@ -27,6 +27,14 @@ export interface TreasuryBudget extends BudgetStatus {
   token: Address;
 }
 
+/** There is no treasury contract at this address. */
+export class TreasuryNotFoundError extends Error {
+  override readonly name = "TreasuryNotFoundError";
+  constructor(readonly id: Address) {
+    super("There is no StellarSafe treasury at this address on this network.");
+  }
+}
+
 /** Everything the chain says about a treasury, read at about the same time. */
 export interface TreasuryView {
   id: Address;
