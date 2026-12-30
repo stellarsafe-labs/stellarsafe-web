@@ -116,3 +116,20 @@ test("a11y: forms for changing members and rules", async ({ page }) => {
     expect(results.violations.map((v) => `${button} ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
   }
 });
+
+test("a11y: paused treasury", async ({ page }) => {
+  await page.goto("/connect");
+  await page.getByRole("button", { name: /Eve Tanaka/ }).click();
+  await page.waitForURL("**/treasuries");
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.getByRole("button", { name: "Pause payments" }).click();
+  await page.getByRole("button", { name: "Sign and pause" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  // While it fades out, its colors have too little contrast.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Payments are paused.")).toBeVisible();
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(wide).toBeLessThanOrEqual(0);
+  const results = await scan(page);
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);
+});

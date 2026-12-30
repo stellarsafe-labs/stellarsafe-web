@@ -123,3 +123,38 @@ test("a guardian can veto, and a guest can only look", async ({ page }) => {
   await page.goto(`${treasury}/proposals/new`);
   await expect(page.getByText(/can't propose payments here/)).toBeVisible();
 });
+
+test("a guardian pauses payments, and members resume them together", async ({ page }) => {
+  await connectAs(page, /Eve Tanaka/);
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.waitForURL(/\/t\/C/);
+  const treasury = page.url();
+  await page.getByRole("button", { name: "Pause payments" }).click();
+  await sign(page, "Sign and pause", /not even an approved one/);
+  await expect(page.getByText(/Eve Tanaka paused them/)).toBeVisible();
+
+  await actAs(page, "Dev Raman");
+  await page.goto(treasury);
+  await page.getByRole("link", { name: /Brand refresh, final milestone/ }).click();
+  await page.waitForURL(/\/proposals\/\d+$/);
+  const payment = page.url();
+  await expect(page.getByText("Can't go ahead now.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay now" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Propose to resume" }).click();
+  await page.getByRole("button", { name: "Review" }).click();
+  await sign(page, "Sign and propose", /Resume payments/);
+  await page.waitForURL((url) => url.href !== payment && /\/proposals\/\d+$/.test(url.pathname));
+  await page.getByRole("button", { name: "Approve" }).click();
+  await sign(page, "Sign approval", /approval 1 of 2/);
+  await actAs(page, "Ada Okafor");
+  await page.getByRole("link", { name: "See the proposal to resume" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await sign(page, "Sign approval", /waiting period of 1 day/);
+  await page.getByRole("button", { name: "Skip a day" }).click();
+  await page.getByRole("button", { name: "Apply change" }).click();
+  await sign(page, "Sign and apply", /Resume payments/);
+  await expect(page.getByText("Payments are paused.")).toHaveCount(0);
+  await page.goto(payment);
+  await expect(page.getByRole("button", { name: /Pay now|Approve/ }).first()).toBeVisible();
+});

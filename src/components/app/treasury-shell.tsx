@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CirclePause, Eye, SearchX } from "lucide-react";
+import { Eye, SearchX } from "lucide-react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { PausedBanner } from "@/components/features/pause";
 import { NetworkBadge } from "@/components/shared/network-badge";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { QueryError } from "@/components/shared/query-error";
@@ -37,21 +38,6 @@ function MembershipNotice({ treasuryId }: { treasuryId: string }) {
           Connect wallet
         </Button>
       )}
-    </div>
-  );
-}
-
-/** Impossible to miss on every page, because it explains why nothing can be paid. */
-function PausedBanner({ treasuryId }: { treasuryId: string }) {
-  const { data: view } = useTreasury(treasuryId);
-  if (!view?.config.paused) return null;
-  return (
-    <div role="status" className="border-warning/40 bg-warning/10 flex items-start gap-2 border-b px-4 py-3 sm:px-6">
-      <CirclePause className="text-warning mt-0.5 size-5 shrink-0" aria-hidden />
-      <p className="text-sm">
-        <strong className="font-semibold">Payments are paused.</strong> No money can leave this treasury until members
-        approve a proposal to resume payments. You can still propose and approve.
-      </p>
     </div>
   );
 }
