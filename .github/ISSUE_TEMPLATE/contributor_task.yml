@@ -1,0 +1,31 @@
+name: Contributor task
+description: A scoped task with acceptance criteria
+labels: [help wanted]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be possible once this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] Behaviour ...
+        - [ ] Tests that fail without the change
+        - [ ] `npm run check` and `npm run test:e2e` pass
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Expected screenshots
+      description: Which screens and states the pull request should show, including 375 px wide.
+  - type: textarea
+    id: pointers
+    attributes:
+      label: Pointers
+      description: Relevant files and design notes.
