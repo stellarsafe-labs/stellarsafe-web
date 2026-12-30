@@ -1,0 +1,43 @@
+name: Bug report
+description: Something in the dashboard is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Security issues:** do not report them here. See SECURITY.md. Never paste a secret key or recovery phrase."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the exact error message, and a screenshot if it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Demo, Live (testnet)]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Browser and wallet
+      placeholder: Firefox 140, Freighter
+  - type: input
+    id: tx
+    attributes:
+      label: Treasury contract id or transaction hash
+      description: Live mode only. These are public on testnet.

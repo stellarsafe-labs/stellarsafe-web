@@ -1,6 +1,7 @@
 # Contributing to stellarsafe-web
 
 Thanks for helping! This repo is the dashboard; contract logic lives in `stellarsafe-contracts`.
+Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Setup
 
@@ -27,8 +28,7 @@ Before opening a PR run `npm run check` and, for UI changes, `npm run test:e2e`
 
 ## Good first issues
 
-- Add a wallet adapter (xBull, LOBSTR, Albedo) implementing `WalletAdapter` in `lib/wallet/`.
-- Swap `lib/data/live` for `@stellarsafe/sdk` once published.
+- Add a wallet adapter (xBull, LOBSTR) implementing `WalletAdapter` in `lib/wallet/`.
 - Add pagination to the audit log API calls.
 - Add i18n for date/number formatting.
 
