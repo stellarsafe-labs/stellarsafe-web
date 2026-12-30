@@ -95,7 +95,13 @@ Live mode works without a [stellarsafe-api](https://github.com/stellarsafe-labs/
 
 CI (`.github/workflows/ci.yml`) runs all of the above on every PR.
 
-`STELLARSAFE_TESTNET=1 npm test -- testnet` reads the shared testnet treasury. It signs and sends nothing. CI does not run it.
+Every day, `.github/workflows/testnet.yml` reads the shared testnet treasury with the real app. It signs and sends
+nothing. To run it yourself:
+
+```bash
+STELLARSAFE_TESTNET=1 npm test -- testnet
+NEXT_PUBLIC_DATA_SOURCE=live npm run build && npm run test:live
+```
 
 ## Security
 
