@@ -16,7 +16,9 @@ async function actAs(page: Page, name: string) {
 /** Read what the dialog says, sign, and wait until the demo network confirms it. */
 async function sign(page: Page, confirm: string, says: RegExp) {
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("button", { name: confirm })).toBeEnabled();
+  await expect(page.getByRole("button", { name: confirm })).toBeEnabled();
+  // The form that led here may still be fading out.
+  await expect(dialog).toHaveCount(1);
   await expect(dialog).toContainText(says);
   await dialog.getByRole("button", { name: confirm }).click();
   await expect(dialog.getByText(/Confirmed in ledger/)).toBeVisible({ timeout: 15_000 });
