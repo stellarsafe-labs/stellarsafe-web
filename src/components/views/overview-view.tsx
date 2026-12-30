@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ChainBadge } from "@/components/shared/chain-badge";
 import { Stat } from "@/components/shared/stat";
 import { BudgetMeters } from "@/components/features/budget-meters";
+import { PauseButton } from "@/components/features/pause";
 import { ProposalRow } from "@/components/features/proposal-row";
 import { DepositDialog } from "@/components/features/deposit-dialog";
 import { HISTORY_META, describeEvent } from "@/components/features/history-describe";
@@ -65,6 +66,7 @@ export function OverviewView() {
         description={info.data?.description}
         actions={
           <>
+            <PauseButton treasuryId={id} />
             <DepositDialog view={view} />
             {me && hasRole(me.roles, "Proposer") && (
               <Button asChild>
