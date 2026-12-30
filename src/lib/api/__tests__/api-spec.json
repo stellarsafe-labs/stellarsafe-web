@@ -1,0 +1,963 @@
+{
+  "source": "stellarsafe-api openapi.json at b989dc9b3aa13a46631cefbb1071b189e99d2709",
+  "endpoints": {
+    "POST /auth/challenge": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "account": { "type": "string", "description": "Stellar account ID (G...)" },
+          "mode": { "default": "message", "type": "string", "enum": ["message", "transaction"] }
+        },
+        "required": ["account"]
+      },
+      "status": 201,
+      "response": { "$ref": "#/components/schemas/AuthChallenge" }
+    },
+    "POST /auth/verify": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "signature": {
+            "description": "base64 or hex ed25519 signature (mode=message)",
+            "type": "string",
+            "maxLength": 200
+          },
+          "signedTransaction": {
+            "description": "Signed challenge XDR (mode=transaction)",
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": ["challengeId"]
+      },
+      "status": 200,
+      "response": { "$ref": "#/components/schemas/TokenPair" }
+    },
+    "POST /auth/refresh": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": { "refreshToken": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        "required": ["refreshToken"]
+      },
+      "status": 200,
+      "response": { "$ref": "#/components/schemas/TokenPair" }
+    },
+    "GET /treasuries": {
+      "query": ["member", "status", "limit", "cursor"],
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Treasury" } },
+          "nextCursor": {
+            "description": "Pass as `cursor` to fetch the next page; null when done",
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      }
+    },
+    "POST /treasuries": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "contractId": { "type": "string", "description": "Soroban contract ID (C...)" },
+          "startLedger": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "description": { "type": "string", "maxLength": 2000 }
+        },
+        "required": ["contractId"]
+      },
+      "status": 201,
+      "response": { "$ref": "#/components/schemas/Treasury" }
+    },
+    "GET /treasuries/{id}": {
+      "query": [],
+      "body": null,
+      "status": 200,
+      "response": { "$ref": "#/components/schemas/Treasury" }
+    },
+    "PATCH /treasuries/{id}": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "name": { "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "type": "null" }] },
+          "description": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] }
+        }
+      },
+      "status": 200,
+      "response": { "$ref": "#/components/schemas/Treasury" }
+    },
+    "GET /treasuries/{id}/recipients": {
+      "query": [],
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/AllowlistedRecipient" } },
+          "complete": {
+            "type": "boolean",
+            "description": "False when there may be more than listed, because the contract cannot list them"
+          }
+        },
+        "required": ["items", "complete"],
+        "additionalProperties": false
+      }
+    },
+    "GET /treasuries/{id}/budgets": {
+      "query": [],
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Budget" } },
+          "complete": {
+            "type": "boolean",
+            "description": "False when there may be more than listed, because the contract cannot list them"
+          }
+        },
+        "required": ["items", "complete"],
+        "additionalProperties": false
+      }
+    },
+    "GET /treasuries/{id}/proposals": {
+      "query": ["status", "kind", "proposer", "limit", "cursor"],
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Proposal" } },
+          "nextCursor": {
+            "description": "Pass as `cursor` to fetch the next page; null when done",
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      }
+    },
+    "POST /treasuries/{id}/proposal-metadata": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": { "type": "string", "maxLength": 10000 },
+          "category": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "externalUrl": { "type": "string", "maxLength": 2048, "format": "uri" }
+        },
+        "required": ["title", "description"]
+      },
+      "status": 201,
+      "response": { "$ref": "#/components/schemas/ProposalMetadata" }
+    },
+    "GET /treasuries/{id}/activity": {
+      "query": ["type", "actor", "source", "proposalId", "since", "until", "limit", "cursor"],
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Activity" } },
+          "nextCursor": {
+            "description": "Pass as `cursor` to fetch the next page; null when done",
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      }
+    },
+    "GET /notifications/preferences": {
+      "query": [],
+      "body": null,
+      "status": 200,
+      "response": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/NotificationSubscription" } }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      }
+    },
+    "POST /notifications/preferences": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "channel": { "default": "webhook", "type": "string", "enum": ["webhook", "email"] },
+          "url": { "type": "string", "maxLength": 2048 },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "format": { "default": "json", "type": "string", "enum": ["json", "slack", "discord"] },
+          "treasuryId": {
+            "anyOf": [{ "type": "string", "description": "Soroban contract ID (C...)" }, { "type": "null" }]
+          },
+          "eventTypes": {
+            "default": [],
+            "maxItems": 21,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "treasury.initialized",
+                "treasury.paused",
+                "treasury.deposited",
+                "treasury.storage_migrated",
+                "member.added",
+                "member.updated",
+                "member.removed",
+                "recipient.added",
+                "recipient.removed",
+                "policy.updated",
+                "config.updated",
+                "proposal.created",
+                "proposal.approved",
+                "proposal.approval_revoked",
+                "proposal.ready",
+                "proposal.executed",
+                "proposal.cancelled",
+                "proposal.pruned",
+                "payment.executed",
+                "proposal.vetoable",
+                "proposal.expiring"
+              ]
+            }
+          }
+        }
+      },
+      "status": 201,
+      "response": { "$ref": "#/components/schemas/NotificationSubscriptionWithSecret" }
+    },
+    "PATCH /notifications/preferences/{id}": {
+      "query": [],
+      "body": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "maxLength": 2048 },
+          "format": { "type": "string", "enum": ["json", "slack", "discord"] },
+          "eventTypes": {
+            "maxItems": 21,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "treasury.initialized",
+                "treasury.paused",
+                "treasury.deposited",
+                "treasury.storage_migrated",
+                "member.added",
+                "member.updated",
+                "member.removed",
+                "recipient.added",
+                "recipient.removed",
+                "policy.updated",
+                "config.updated",
+                "proposal.created",
+                "proposal.approved",
+                "proposal.approval_revoked",
+                "proposal.ready",
+                "proposal.executed",
+                "proposal.cancelled",
+                "proposal.pruned",
+                "payment.executed",
+                "proposal.vetoable",
+                "proposal.expiring"
+              ]
+            }
+          },
+          "enabled": { "type": "boolean" }
+        }
+      },
+      "status": 200,
+      "response": { "$ref": "#/components/schemas/NotificationSubscription" }
+    },
+    "DELETE /notifications/preferences/{id}": { "query": [], "body": null, "status": 204, "response": null }
+  },
+  "schemas": {
+    "Error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": { "type": "string" },
+            "message": { "type": "string" },
+            "details": {},
+            "requestId": { "type": "string" }
+          },
+          "required": ["code", "message", "requestId"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["error"],
+      "additionalProperties": false
+    },
+    "Activity": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "treasuryId": { "type": "string" },
+        "source": {
+          "type": "string",
+          "enum": ["chain", "api"],
+          "description": "`chain` = indexed contract event; `api` = off-chain action"
+        },
+        "type": { "type": "string" },
+        "actor": { "type": ["string", "null"] },
+        "proposalId": { "type": ["string", "null"] },
+        "ledger": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "txHash": { "type": ["string", "null"] },
+        "eventId": { "type": ["string", "null"] },
+        "data": {},
+        "occurredAt": { "type": "string" }
+      },
+      "required": [
+        "id",
+        "treasuryId",
+        "source",
+        "type",
+        "actor",
+        "proposalId",
+        "ledger",
+        "txHash",
+        "eventId",
+        "data",
+        "occurredAt"
+      ],
+      "additionalProperties": false
+    },
+    "TokenPair": {
+      "type": "object",
+      "properties": {
+        "tokenType": { "type": "string", "const": "Bearer" },
+        "accessToken": { "type": "string" },
+        "expiresIn": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Access token lifetime in seconds"
+        },
+        "refreshToken": { "type": "string" },
+        "refreshExpiresIn": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "account": { "type": "string" }
+      },
+      "required": ["tokenType", "accessToken", "expiresIn", "refreshToken", "refreshExpiresIn", "account"],
+      "additionalProperties": false
+    },
+    "AuthChallenge": {
+      "type": "object",
+      "properties": {
+        "challengeId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "mode": { "type": "string", "enum": ["message", "transaction"] },
+        "account": { "type": "string" },
+        "message": { "description": "Sign with SEP-53 `signMessage` (mode=message)", "type": "string" },
+        "transaction": { "description": "SEP-10 challenge XDR to sign (mode=transaction)", "type": "string" },
+        "networkPassphrase": { "type": "string" },
+        "expiresAt": { "type": "string" }
+      },
+      "required": ["challengeId", "mode", "account", "networkPassphrase", "expiresAt"],
+      "additionalProperties": false
+    },
+    "NotificationSubscription": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "channel": { "type": "string", "enum": ["webhook", "email"] },
+        "format": {
+          "type": "string",
+          "enum": ["json", "slack", "discord"],
+          "description": "Webhook payload format (ignored for email)"
+        },
+        "url": { "description": "Webhook URL (webhook channel)", "type": ["string", "null"] },
+        "email": { "description": "Recipient address (email channel)", "type": ["string", "null"] },
+        "verified": {
+          "type": "boolean",
+          "description": "Email subscriptions receive nothing until the address is confirmed"
+        },
+        "treasuryId": { "description": "null = all treasuries you are a member of", "type": ["string", "null"] },
+        "eventTypes": { "type": "array", "items": { "type": "string" }, "description": "Empty = all event types" },
+        "enabled": { "type": "boolean" },
+        "consecutiveFailures": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "disabledReason": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": [
+        "id",
+        "channel",
+        "format",
+        "url",
+        "email",
+        "verified",
+        "treasuryId",
+        "eventTypes",
+        "enabled",
+        "consecutiveFailures",
+        "disabledReason",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "NotificationSubscriptionWithSecret": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "channel": { "type": "string", "enum": ["webhook", "email"] },
+        "format": {
+          "type": "string",
+          "enum": ["json", "slack", "discord"],
+          "description": "Webhook payload format (ignored for email)"
+        },
+        "url": { "description": "Webhook URL (webhook channel)", "type": ["string", "null"] },
+        "email": { "description": "Recipient address (email channel)", "type": ["string", "null"] },
+        "verified": {
+          "type": "boolean",
+          "description": "Email subscriptions receive nothing until the address is confirmed"
+        },
+        "treasuryId": { "description": "null = all treasuries you are a member of", "type": ["string", "null"] },
+        "eventTypes": { "type": "array", "items": { "type": "string" }, "description": "Empty = all event types" },
+        "enabled": { "type": "boolean" },
+        "consecutiveFailures": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "disabledReason": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "secret": {
+          "description": "Webhook HMAC signing secret. Returned only on create and rotate; store it securely.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "channel",
+        "format",
+        "url",
+        "email",
+        "verified",
+        "treasuryId",
+        "eventTypes",
+        "enabled",
+        "consecutiveFailures",
+        "disabledReason",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "NotificationDelivery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "subscriptionId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "eventType": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "in_flight", "succeeded", "dead"] },
+        "attempts": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "nextAttemptAt": { "type": ["string", "null"] },
+        "lastStatusCode": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "lastError": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "deliveredAt": { "type": ["string", "null"] }
+      },
+      "required": [
+        "id",
+        "subscriptionId",
+        "eventType",
+        "status",
+        "attempts",
+        "nextAttemptAt",
+        "lastStatusCode",
+        "lastError",
+        "createdAt",
+        "deliveredAt"
+      ],
+      "additionalProperties": false
+    },
+    "Proposal": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "On-chain proposal id (u64 as decimal string)" },
+        "treasuryId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "expired", "executed", "cancelled"] },
+        "proposer": { "type": "string" },
+        "kind": { "type": "string", "enum": ["payment", "governance"] },
+        "action": {
+          "type": "object",
+          "properties": { "type": { "type": "string" } },
+          "required": ["type"],
+          "additionalProperties": {},
+          "description": "What the proposal does, for example `{ \"type\": \"AddMember\", \"member\": \"G…\", \"roles\": 2 }`"
+        },
+        "recipient": {
+          "description": "Null, like token, amount and department, unless a payment",
+          "type": ["string", "null"]
+        },
+        "recipientAllowlisted": { "description": "Null if unknown, or not a payment", "type": ["boolean", "null"] },
+        "token": { "type": ["string", "null"] },
+        "amount": {
+          "description": "Amount in the token's smallest unit (i128 as decimal string)",
+          "type": ["string", "null"]
+        },
+        "department": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ],
+          "description": "On-chain department number (u32)"
+        },
+        "policyVersion": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "`Config.version` when the proposal was created"
+        },
+        "policyOutdated": {
+          "type": "boolean",
+          "description": "True when the rules changed after this proposal was created, so approvals given before the change no longer count"
+        },
+        "blockedBy": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "anyOf": [
+                    { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+                    { "type": "null" }
+                  ],
+                  "description": "Contract error code, or null when `name` is `Unknown`"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Contract error name, such as `InsufficientApprovals` or `TimelockActive`"
+                },
+                "message": { "type": "string" }
+              },
+              "required": ["code", "name", "message"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ],
+          "description": "Why the proposal cannot be executed now, by the same checks as `get_proposal_state`. Null if nothing known blocks it, or if it is closed. Whether a given member may execute it is not covered."
+        },
+        "timelockSeconds": {
+          "description": "How long an open proposal must wait once approved. Null if it need not, or is closed",
+          "type": ["string", "null"]
+        },
+        "readyAt": {
+          "description": "When the timelock ends. Null until the proposal has its approvals, or without a timelock",
+          "type": ["string", "null"]
+        },
+        "pruned": { "type": "boolean", "description": "True when the contract has deleted its copy of the proposal" },
+        "requiredApprovals": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ],
+          "description": "Null when the token has no known policy"
+        },
+        "approvalsCount": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "approver": { "type": "string" },
+              "ledger": {
+                "anyOf": [
+                  { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+                  { "type": "null" }
+                ]
+              },
+              "txHash": { "type": ["string", "null"] },
+              "approvedAt": { "type": ["string", "null"] },
+              "approverIsMember": { "type": "boolean" },
+              "counts": { "type": "boolean", "description": "False when the approver no longer has the approver role" }
+            },
+            "required": ["approver", "ledger", "txHash", "approvedAt", "approverIsMember", "counts"],
+            "additionalProperties": false
+          }
+        },
+        "expiresAt": { "type": "string" },
+        "created": {
+          "type": "object",
+          "properties": {
+            "ledger": {
+              "anyOf": [
+                { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+                { "type": "null" }
+              ]
+            },
+            "at": { "type": "string" },
+            "txHash": { "type": ["string", "null"] }
+          },
+          "required": ["ledger", "at", "txHash"],
+          "additionalProperties": false
+        },
+        "executed": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by": { "type": ["string", "null"] },
+                "at": { "type": "string" },
+                "txHash": {
+                  "description": "Null, like `by`, when the event was not indexed",
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["by", "at", "txHash"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "cancelled": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by": { "type": ["string", "null"] },
+                "at": { "type": "string" },
+                "txHash": {
+                  "description": "Null, like `by`, when the event was not indexed",
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["by", "at", "txHash"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "metadataHash": { "type": ["string", "null"] },
+        "metadata": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "description": { "type": "string" },
+                "category": { "type": ["string", "null"] },
+                "externalUrl": { "type": ["string", "null"] },
+                "createdBy": { "type": ["string", "null"] },
+                "verified": { "type": "boolean", "const": true }
+              },
+              "required": ["title", "description", "category", "externalUrl", "createdBy", "verified"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "treasuryId",
+        "status",
+        "proposer",
+        "kind",
+        "action",
+        "recipient",
+        "recipientAllowlisted",
+        "token",
+        "amount",
+        "department",
+        "policyVersion",
+        "policyOutdated",
+        "blockedBy",
+        "timelockSeconds",
+        "readyAt",
+        "pruned",
+        "requiredApprovals",
+        "approvalsCount",
+        "expiresAt",
+        "created",
+        "executed",
+        "cancelled",
+        "metadataHash",
+        "metadata"
+      ],
+      "additionalProperties": false
+    },
+    "ProposalMetadata": {
+      "type": "object",
+      "properties": {
+        "metadataHash": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": ["string", "null"] },
+        "externalUrl": { "type": ["string", "null"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["metadataHash", "title", "description", "category", "externalUrl", "createdBy", "createdAt"],
+      "additionalProperties": false
+    },
+    "Treasury": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Treasury contract ID" },
+        "network": { "type": "string" },
+        "name": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active"],
+          "description": "`pending` until the contract initialization event is indexed"
+        },
+        "wasmHash": { "type": ["string", "null"] },
+        "config": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "governanceThreshold": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Approvals every governance proposal needs"
+                },
+                "governanceDelay": {
+                  "type": "string",
+                  "description": "Seconds a governance proposal waits once approved"
+                },
+                "maxProposalTtl": { "type": "string", "description": "Longest lifetime of a proposal, in seconds" },
+                "allowlistEnabled": { "type": "boolean" },
+                "paused": { "type": "boolean", "description": "True when a guardian stopped all payments" },
+                "version": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Goes up with every executed governance proposal"
+                },
+                "independentExecutor": {
+                  "description": "True when nobody may execute a proposal they approved. Null if unknown",
+                  "type": ["boolean", "null"]
+                }
+              },
+              "required": [
+                "governanceThreshold",
+                "governanceDelay",
+                "maxProposalTtl",
+                "allowlistEnabled",
+                "paused",
+                "version",
+                "independentExecutor"
+              ],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ],
+          "description": "Latest indexed configuration, null until known. The chain is authoritative."
+        },
+        "storageVersion": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "unknownState": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Parts of the state the index does not fully know, because events are missing: `budgets`, `recipients`, `paymentTimelocks`, `independentExecutor` or `proposals`"
+        },
+        "memberCount": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "pendingProposalCount": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "initializedAt": { "type": ["string", "null"] },
+        "initializedLedger": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "registeredBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "indexing": {
+          "type": "object",
+          "properties": {
+            "startLedger": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            "lastIndexedLedger": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            "historyComplete": {
+              "type": "boolean",
+              "description": "False when part of the history fell outside the RPC retention window before indexing"
+            }
+          },
+          "required": ["startLedger", "lastIndexedLedger", "historyComplete"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "network",
+        "name",
+        "description",
+        "status",
+        "wasmHash",
+        "config",
+        "storageVersion",
+        "unknownState",
+        "memberCount",
+        "pendingProposalCount",
+        "initializedAt",
+        "initializedLedger",
+        "registeredBy",
+        "createdAt",
+        "indexing"
+      ],
+      "additionalProperties": false
+    },
+    "TreasuryMember": {
+      "type": "object",
+      "properties": {
+        "account": { "type": "string" },
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["proposer", "approver", "executor", "guardian"] }
+        },
+        "addedLedger": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "addedAt": { "type": ["string", "null"] }
+      },
+      "required": ["account", "roles", "addedLedger", "addedAt"],
+      "additionalProperties": false
+    },
+    "AllowlistedRecipient": {
+      "type": "object",
+      "properties": {
+        "address": { "type": "string" },
+        "label": { "type": ["string", "null"] },
+        "addedLedger": {
+          "anyOf": [
+            { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+            { "type": "null" }
+          ]
+        },
+        "addedAt": { "type": ["string", "null"] }
+      },
+      "required": ["address", "label", "addedLedger", "addedAt"],
+      "additionalProperties": false
+    },
+    "AssetPolicy": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "maxAmount": { "type": "string", "description": "Largest single payment" },
+        "tiers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "minAmount": { "type": "string" },
+              "approvals": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 }
+            },
+            "required": ["minAmount", "approvals"],
+            "additionalProperties": false
+          },
+          "description": "A payment needs the approvals of the highest tier it reaches"
+        },
+        "timelock": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "delayFrom": { "type": "string" },
+                "delay": { "type": "string", "description": "Seconds" }
+              },
+              "required": ["delayFrom", "delay"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ],
+          "description": "Payments of at least `delayFrom` wait this long once approved. If the treasury lists `paymentTimelocks` in `unknownState`, null means unknown"
+        }
+      },
+      "required": ["token", "maxAmount", "tiers", "timelock"],
+      "additionalProperties": false
+    },
+    "Budget": {
+      "type": "object",
+      "properties": {
+        "department": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        "token": { "type": "string" },
+        "limit": { "type": "string", "description": "Most the department can spend per window" },
+        "period": {
+          "type": "object",
+          "properties": { "type": { "type": "string" } },
+          "required": ["type"],
+          "additionalProperties": {},
+          "description": "`CalendarMonth`, `CalendarQuarter` or `Fixed`"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": { "id": { "type": "string" }, "start": { "type": "string" }, "end": { "type": "string" } },
+              "required": ["id", "start", "end"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ],
+          "description": "The current window (UTC). Null for a period this version does not know"
+        },
+        "spent": { "description": "Spent in the current window", "type": ["string", "null"] },
+        "remaining": { "type": ["string", "null"] }
+      },
+      "required": ["department", "token", "limit", "period", "window", "spent", "remaining"],
+      "additionalProperties": false
+    }
+  }
+}

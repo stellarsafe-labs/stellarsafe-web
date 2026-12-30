@@ -2,11 +2,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { isDemo } from "@/lib/config";
+import { config, isDemo } from "@/lib/config";
 import { network } from "@/lib/stellar/network";
-import { api } from "@/lib/data/live/api-client";
-import { getSession, setSession } from "@/lib/data/live/session";
-import type { TxSigner } from "@/lib/data/source";
+import { signIn } from "@/lib/api/client";
+import { getSession, setSession } from "@/lib/api/session";
+import type { SignTransaction } from "@/lib/contract/gateway";
 import { demoAdapter } from "./demo";
 import { freighterAdapter } from "./freighter";
 import { albedoAdapter } from "./albedo";
@@ -27,8 +27,8 @@ interface WalletContextValue {
   wrongNetwork: boolean;
   connect: (id: WalletId, hint?: string) => Promise<string>;
   disconnect: () => void;
-  sign: TxSigner;
-  /** Live mode: obtain an API session by signing a challenge. No-op in demo. */
+  sign: SignTransaction;
+  /** Sign in to stellarsafe-api with the wallet. Does nothing in the demo, or when no API is configured. */
   ensureApiSession: () => Promise<void>;
   connectDialogOpen: boolean;
   setConnectDialogOpen: (open: boolean) => void;
@@ -125,7 +125,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     apply(null, null);
   }, [apply]);
 
-  const sign = useCallback<TxSigner>(
+  const sign = useCallback<SignTransaction>(
     async (xdr) => {
       if (!wallet || !addressRef.current) throw new WalletError("Connect a wallet first.");
       if (wrongNetwork) {
@@ -137,14 +137,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const ensureApiSession = useCallback(async () => {
-    if (isDemo) return;
+    if (isDemo || !config.apiUrl) return;
     const addr = addressRef.current;
     if (!addr || !wallet) throw new WalletError("Connect a wallet first.");
     if (getSession(addr)) return;
-    const { challenge } = await api.challenge(addr);
-    const signed = await wallet.signTransaction(challenge, { address: addr, networkPassphrase: network.passphrase });
-    const { token, expiresAt } = await api.verify(addr, signed);
-    setSession({ address: addr, token, expiresAt: Date.parse(expiresAt) });
+    await signIn(addr, wallet, network.passphrase);
   }, [wallet]);
 
   const value = useMemo<WalletContextValue>(

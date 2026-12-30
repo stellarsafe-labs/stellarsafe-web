@@ -1,157 +1,147 @@
 "use client";
 
-import { Ban, Rocket, ThumbsUp, Undo2 } from "lucide-react";
+import { Ban, Check, OctagonX, ThumbsUp, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTx } from "@/components/tx/tx-provider";
-import { TxSummary } from "@/components/tx/tx-summary";
-import { getDataSource } from "@/lib/data";
-import { approvalBlocker, can } from "@/lib/domain/policy";
-import { formatAmount } from "@/lib/domain/amount";
-import type { OnChainTreasuryState } from "@/lib/domain/types";
+import { ActionSummary } from "@/components/features/action-summary";
+import type { TreasuryView } from "@/lib/contract/gateway";
 import { fmtDateTime } from "@/lib/format";
-import { useMe } from "@/lib/query/hooks";
-import type { EvaluatedProposal } from "@/lib/query/use-evaluated-proposals";
+import type { ProposalItem } from "@/lib/query/hooks";
+import { getBackend } from "@/lib/treasury/backend";
+import { duration, waitingPeriod } from "@/lib/treasury/describe";
+import type { Names } from "@/lib/treasury/labels";
+import { permissions } from "@/lib/treasury/permissions";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
 interface Props {
   treasuryId: string;
-  item: EvaluatedProposal;
-  state: OnChainTreasuryState;
-  label: (address: string) => string;
+  item: ProposalItem;
+  view: TreasuryView;
+  names: Names;
 }
 
-/** Approve / revoke / execute / cancel, each gated by on-chain role and routed through the tx review dialog. */
-export function ProposalActions({ treasuryId: id, item, state, label, now }: Props & { now: number }) {
+/** Everything the connected member can do with this proposal. Shows nothing they can't do. */
+export function ProposalActions({ treasuryId, item, view, names }: Props) {
   const run = useTx();
   const { address } = useWallet();
-  const me = useMe(id);
-  const { proposal: p, evaluation: ev, meta } = item;
-  const asset = state.managedAsset;
-  const money = `${formatAmount(p.amount, { decimals: asset.decimals })} ${asset.code}`;
-  const dept = state.policy.departments.find((d) => d.id === p.departmentId);
-  const iApproved = !!address && p.approvals.some((a) => a.approver === address);
-  const approveBlock = approvalBlocker(state, p, address ?? undefined, now);
-  const canCancel = !!address && (p.proposer === address || can(me, "cancel_any"));
-  const canExecute = ev.canExecute && can(me, "execute");
-  const title = meta?.title ?? `Payment proposal #${p.id}`;
-  const ds = getDataSource();
+  const { gateway } = getBackend();
+  const { id, proposal, status } = item;
+  const can = permissions(item, view, address);
+  const payment = proposal.action.type === "Payment";
+  const delay = waitingPeriod(view, proposal.action);
 
-  if (p.status !== "pending") return null;
+  const summary = (extra?: React.ReactNode) => (
+    <div className="space-y-3">
+      <ActionSummary action={proposal.action} view={view} names={names} />
+      {extra && <p className="text-sm">{extra}</p>}
+    </div>
+  );
+  const afterApproving = (count: number) => {
+    const { required = 0 } = status;
+    if (count < required) return `This will be approval ${count} of ${required}.`;
+    if (delay) {
+      return `This is the last approval needed. A waiting period of ${duration(delay)} starts, and then it can be carried out.`;
+    }
+    return `This is the last approval needed. It can be carried out right away, until ${fmtDateTime(Number(proposal.expiresAt) * 1000)}.`;
+  };
 
-  const baseRows: [string, React.ReactNode][] = [
-    ["Proposal", `#${p.id} · ${title}`],
-    ["Amount", money],
-    [
-      "Recipient",
-      <span key="r" className="font-mono text-xs">
-        {label(p.recipient)}
-        <br />
-        {p.recipient}
-      </span>,
-    ],
-  ];
+  if (!Object.values(can).some(Boolean)) return null;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 lg:justify-end">
-        {canCancel && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              run({
-                title: "Cancel proposal",
-                description: "Cancelling is permanent. A new proposal is needed to make this payment later.",
-                summary: <TxSummary rows={baseRows} />,
-                confirmLabel: "Sign & cancel",
-                destructive: true,
-                treasuryId: id,
-                successMessage: `Proposal #${p.id} cancelled`,
-                action: (ctx) => ds.cancelPayment(id, p.id, ctx),
-              })
-            }
-          >
-            <Ban aria-hidden /> Cancel
-          </Button>
-        )}
-        {iApproved && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              run({
-                title: "Revoke your approval",
-                description: "Your approval will no longer count toward this payment.",
-                summary: <TxSummary rows={baseRows} />,
-                confirmLabel: "Sign & revoke",
-                treasuryId: id,
-                successMessage: "Approval revoked",
-                action: (ctx) => ds.revokeApproval(id, p.id, ctx),
-              })
-            }
-          >
-            <Undo2 aria-hidden /> Revoke approval
-          </Button>
-        )}
-        {!iApproved && can(me, "approve") && (
-          <Button
-            variant={canExecute ? "outline" : "default"}
-            disabled={!!approveBlock}
-            title={approveBlock ?? undefined}
-            onClick={() =>
-              run({
-                title: "Approve payment",
-                description: "Review carefully. Your signature authorizes this exact payment.",
-                summary: (
-                  <TxSummary
-                    rows={[
-                      ...baseRows,
-                      ["Department", dept?.name ?? p.departmentId],
-                      ["Approvals after yours", `${ev.validApprovers.length + 1} of ${ev.required}`],
-                      ["Approval valid until", fmtDateTime(p.expiresAt)],
-                    ]}
-                  />
-                ),
-                confirmLabel: "Sign approval",
-                treasuryId: id,
-                successMessage: `You approved #${p.id}`,
-                action: (ctx) => ds.approvePayment(id, p.id, ctx),
-              })
-            }
-          >
-            <ThumbsUp aria-hidden /> Approve
-          </Button>
-        )}
-        {ev.canExecute && (
-          <Button
-            disabled={!canExecute}
-            title={!canExecute ? "Connect a member wallet to execute." : undefined}
-            onClick={() =>
-              run({
-                title: "Execute payment",
-                description: `This transfers ${money} out of the treasury. It cannot be undone.`,
-                summary: (
-                  <TxSummary
-                    rows={[
-                      ...baseRows,
-                      ["Department", dept?.name ?? p.departmentId],
-                      ["Valid approvals", `${ev.validApprovers.length} of ${ev.required}`],
-                    ]}
-                  />
-                ),
-                confirmLabel: `Sign & send ${money}`,
-                treasuryId: id,
-                successMessage: `Sent ${money}`,
-                action: (ctx) => ds.executePayment(id, p.id, ctx),
-              })
-            }
-          >
-            <Rocket aria-hidden /> Execute payment
-          </Button>
-        )}
-      </div>
-      {approveBlock && can(me, "approve") && !iApproved && ev.status !== "ready" && (
-        <p className="text-muted-foreground text-sm lg:text-right" role="note">
-          You can&apos;t approve: {approveBlock}
-        </p>
+    <div className="flex flex-wrap gap-2 lg:justify-end">
+      {can.withdraw && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            run({
+              treasuryId,
+              title: "Withdraw your proposal",
+              description: "This closes it for good. To do this later you need a new proposal.",
+              summary: () => summary(),
+              confirmLabel: "Sign and withdraw",
+              destructive: true,
+              successMessage: `Proposal #${id} withdrawn`,
+              prepare: (me) => gateway.cancel(treasuryId, me, id),
+            })
+          }
+        >
+          <Ban aria-hidden /> Withdraw
+        </Button>
+      )}
+      {can.veto && (
+        <Button
+          variant="destructive"
+          onClick={() =>
+            run({
+              treasuryId,
+              title: "Veto this proposal",
+              description:
+                "As a guardian you can stop this proposal, whatever its approvals. This closes it for good, and everyone can see that you did it.",
+              summary: () => summary(),
+              confirmLabel: "Sign and veto",
+              destructive: true,
+              successMessage: `You vetoed proposal #${id}`,
+              prepare: (me) => gateway.cancel(treasuryId, me, id),
+            })
+          }
+        >
+          <OctagonX aria-hidden /> Veto
+        </Button>
+      )}
+      {can.revoke && (
+        <Button
+          variant="outline"
+          onClick={() =>
+            run({
+              treasuryId,
+              title: "Take back your approval",
+              description: "Your approval stops counting. You can approve again while the proposal is open.",
+              summary: () => summary(),
+              confirmLabel: "Sign and take back",
+              successMessage: "Approval taken back",
+              prepare: (me) => gateway.revokeApproval(treasuryId, me, id),
+            })
+          }
+        >
+          <Undo2 aria-hidden /> Take back approval
+        </Button>
+      )}
+      {can.approve && (
+        <Button
+          variant={can.execute ? "outline" : "default"}
+          onClick={() =>
+            run({
+              treasuryId,
+              title: payment ? "Approve this payment" : "Approve this rule change",
+              description: "Check every detail. Your signature agrees to exactly this.",
+              summary: (approvals: number) => summary(afterApproving(approvals)),
+              confirmLabel: "Sign approval",
+              successMessage: `You approved proposal #${id}`,
+              prepare: (me) => gateway.approve(treasuryId, me, id),
+            })
+          }
+        >
+          <ThumbsUp aria-hidden /> Approve
+        </Button>
+      )}
+      {can.execute && (
+        <Button
+          onClick={() =>
+            run({
+              treasuryId,
+              title: payment ? "Pay now" : "Apply this change",
+              description: payment
+                ? "The money leaves the treasury. This can't be undone."
+                : "The treasury's rules change as soon as this is confirmed.",
+              summary: () => summary(),
+              confirmLabel: payment ? "Sign and pay" : "Sign and apply",
+              successMessage: payment ? "Payment sent" : "Change applied",
+              prepare: (me) => gateway.execute(treasuryId, me, id),
+            })
+          }
+        >
+          <Check aria-hidden /> {payment ? "Pay now" : "Apply change"}
+        </Button>
       )}
     </div>
   );

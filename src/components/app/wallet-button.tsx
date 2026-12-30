@@ -19,7 +19,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Identicon } from "@/components/shared/identicon";
 import { isDemo } from "@/lib/config";
-import { DEMO_PERSONAS, personaByAddress } from "@/lib/data/demo/personas";
+import { DEMO_PEOPLE, personByAddress } from "@/lib/demo/people";
 import { shortAddress } from "@/lib/stellar/address";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
@@ -36,7 +36,7 @@ export function WalletButton({ className }: { className?: string }) {
     );
   }
 
-  const persona = personaByAddress(address);
+  const person = isDemo ? personByAddress(address) : undefined;
 
   return (
     <DropdownMenu>
@@ -44,10 +44,10 @@ export function WalletButton({ className }: { className?: string }) {
         <Button
           variant="outline"
           className={className}
-          aria-label={`Wallet menu, connected as ${persona?.name ?? address}`}
+          aria-label={`Wallet menu, connected as ${person?.name ?? address}`}
         >
           <Identicon value={address} className="size-5 rounded" />
-          <span className="max-w-32 truncate">{persona?.name ?? shortAddress(address)}</span>
+          <span className="max-w-32 truncate">{person?.name ?? shortAddress(address)}</span>
           <ChevronDown className="opacity-60" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -74,10 +74,10 @@ export function WalletButton({ className }: { className?: string }) {
           {isDemo && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <UserRoundCog aria-hidden /> Switch persona
+                <UserRoundCog aria-hidden /> Act as someone else
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-56">
-                {DEMO_PERSONAS.map((p) => (
+                {DEMO_PEOPLE.map((p) => (
                   <DropdownMenuItem
                     key={p.key}
                     onSelect={() =>
