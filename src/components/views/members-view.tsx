@@ -2,6 +2,8 @@
 
 import { type RoleName, ROLE_BITS, hasRole } from "@stellarsafe/sdk";
 import { Tag, TriangleAlert } from "lucide-react";
+import { AddMember, ChangeRoles, RemoveMember } from "@/components/features/change/member-changes";
+import { PendingChanges } from "@/components/features/change/pending-changes";
 import { LabelDialog } from "@/components/features/label-dialog";
 import { Address } from "@/components/shared/address";
 import { ChainBadge } from "@/components/shared/chain-badge";
@@ -10,7 +12,7 @@ import { RoleBadges } from "@/components/shared/role-badges";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTreasury, useTreasuryId } from "@/lib/query/hooks";
+import { useMe, useTreasury, useTreasuryId } from "@/lib/query/hooks";
 import { ROLE_TEXT, plural } from "@/lib/treasury/describe";
 import { setAddressLabel, useNames } from "@/lib/treasury/labels";
 import { useWallet } from "@/lib/wallet/wallet-provider";
@@ -22,8 +24,10 @@ export function MembersView() {
   const { address } = useWallet();
   const { data: view } = useTreasury(id);
   const names = useNames(id);
+  const me = useMe(id);
   if (!view) return <Skeleton className="h-96" />;
 
+  const canPropose = !!me && hasRole(me.roles, "Proposer");
   const count = (role: RoleName) => view.members.filter((m) => hasRole(m.roles, role)).length;
   const mostNeeded = Math.max(
     view.config.governanceThreshold,
@@ -35,11 +39,14 @@ export function MembersView() {
       <PageHeader
         title="Members"
         description="Nobody is in charge alone. Adding, changing or removing a member takes a proposal that other members approve."
+        actions={canPropose && <AddMember view={view} names={names} />}
       >
         <div className="pt-1">
           <ChainBadge ledger={view.ledger} />
         </div>
       </PageHeader>
+
+      <PendingChanges treasuryId={id} />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {ROLES.map((role) => (
@@ -80,7 +87,15 @@ export function MembersView() {
                   </LabelDialog>
                   {m.address === address && <span className="text-primary text-xs font-medium">You</span>}
                 </span>
-                <RoleBadges roles={m.roles} />
+                <span className="flex items-center gap-1">
+                  <RoleBadges roles={m.roles} />
+                  {canPropose && (
+                    <>
+                      <ChangeRoles member={m} view={view} names={names} />
+                      <RemoveMember member={m} view={view} names={names} />
+                    </>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

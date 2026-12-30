@@ -1,25 +1,46 @@
 "use client";
 
+import { hasRole } from "@stellarsafe/sdk";
 import { Tag } from "lucide-react";
 import { BudgetMeters } from "@/components/features/budget-meters";
+import { PendingChanges } from "@/components/features/change/pending-changes";
+import {
+  AddBudget,
+  AddRecipient,
+  AddToken,
+  ChangeAllowlist,
+  ChangeBudget,
+  ChangeIndependentExecutor,
+  ChangeOpenTime,
+  ChangePaymentRules,
+  ChangePaymentWait,
+  ChangeRuleWait,
+  ChangeThreshold,
+  RemoveBudget,
+  RemovePaymentRules,
+  RemoveRecipient,
+} from "@/components/features/change/rule-changes";
 import { LabelDialog } from "@/components/features/label-dialog";
 import { Address } from "@/components/shared/address";
 import { ChainBadge } from "@/components/shared/chain-badge";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTreasury, useTreasuryId } from "@/lib/query/hooks";
+import { useMe, useTreasury, useTreasuryId } from "@/lib/query/hooks";
 import { duration, money, plural, tierLines, tokenSymbol } from "@/lib/treasury/describe";
 import { setAddressLabel, setDepartmentLabel, useNames } from "@/lib/treasury/labels";
 
-function Rows({ rows }: { rows: [string, string][] }) {
+function Rows({ rows }: { rows: [label: string, value: string, change?: React.ReactNode][] }) {
   return (
     <dl className="divide-y text-sm">
-      {rows.map(([label, value]) => (
-        <div key={label} className="flex flex-wrap justify-between gap-x-4 py-2 first:pt-0 last:pb-0">
+      {rows.map(([label, value, change]) => (
+        <div key={label} className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 py-1">
           <dt className="text-muted-foreground">{label}</dt>
-          <dd className="font-medium">{value}</dd>
+          <dd className="flex items-center gap-1 font-medium">
+            {value}
+            {change}
+          </dd>
         </div>
       ))}
     </dl>
@@ -30,19 +51,26 @@ export function PolicyView() {
   const id = useTreasuryId();
   const { data: view } = useTreasury(id);
   const names = useNames(id);
+  const me = useMe(id);
   if (!view) return <Skeleton className="h-96" />;
   const { config } = view;
+  const props = { view, names };
+  /** Only offer changes to people who can propose them. */
+  const change = (control: React.ReactNode) => (me && hasRole(me.roles, "Proposer") ? control : undefined);
 
   return (
     <>
       <PageHeader
         title="Rules and budgets"
         description="The contract checks these on every payment. Changing one takes a proposal that members approve."
+        actions={change(<AddToken {...props} />)}
       >
         <div className="pt-1">
           <ChainBadge ledger={view.ledger} />
         </div>
       </PageHeader>
+
+      <PendingChanges treasuryId={id} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         {view.assets.map((a) => (
@@ -50,6 +78,12 @@ export function PolicyView() {
             <CardHeader>
               <CardTitle>Payments in {tokenSymbol(view, a.token)}</CardTitle>
               <CardDescription>How many members must approve, by size.</CardDescription>
+              {change(
+                <CardAction>
+                  <ChangePaymentRules asset={a} {...props} />
+                  <RemovePaymentRules asset={a} {...props} />
+                </CardAction>,
+              )}
             </CardHeader>
             <CardContent>
               <Rows
@@ -61,6 +95,7 @@ export function PolicyView() {
                     a.timelock
                       ? `${duration(a.timelock.delay)}, from ${money(view, a.token, a.timelock.delayFrom)}`
                       : "None",
+                    change(<ChangePaymentWait asset={a} {...props} />),
                   ],
                 ]}
               />
@@ -76,12 +111,25 @@ export function PolicyView() {
           <CardContent>
             <Rows
               rows={[
-                ["Approvals needed", plural(config.governanceThreshold, "approval")],
-                ["Waiting period", config.governanceDelay === 0n ? "None" : duration(config.governanceDelay)],
-                ["Longest a proposal can stay open", duration(config.maxProposalTtl)],
+                [
+                  "Approvals needed",
+                  plural(config.governanceThreshold, "approval"),
+                  change(<ChangeThreshold {...props} />),
+                ],
+                [
+                  "Waiting period",
+                  config.governanceDelay === 0n ? "None" : duration(config.governanceDelay),
+                  change(<ChangeRuleWait {...props} />),
+                ],
+                [
+                  "Longest a proposal can stay open",
+                  duration(config.maxProposalTtl),
+                  change(<ChangeOpenTime {...props} />),
+                ],
                 [
                   "Approvers can carry out what they approved",
                   view.independentExecutor ? "No, someone else must" : "Yes",
+                  change(<ChangeIndependentExecutor {...props} />),
                 ],
                 ["Rules changed", plural(config.version, "time")],
               ]}
@@ -95,8 +143,20 @@ export function PolicyView() {
             <CardDescription>Every payment comes out of one of these.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <BudgetMeters view={view} names={names} />
+            <BudgetMeters
+              view={view}
+              names={names}
+              actions={(b) =>
+                change(
+                  <>
+                    <ChangeBudget budget={b} {...props} />
+                    <RemoveBudget budget={b} {...props} />
+                  </>,
+                )
+              }
+            />
             <div className="flex flex-wrap gap-2">
+              {view.assets.length > 0 && change(<AddBudget {...props} />)}
               {[...new Set(view.budgets.map((b) => b.department))].map((n) => (
                 <LabelDialog
                   key={n}
@@ -121,6 +181,11 @@ export function PolicyView() {
                 ? "Payments can only go to approved recipients."
                 : "Payments can go to any address."}
             </CardDescription>
+            {change(
+              <CardAction>
+                <ChangeAllowlist {...props} />
+              </CardAction>,
+            )}
           </CardHeader>
           {config.allowlistEnabled && (
             <CardContent className="space-y-3">
@@ -128,14 +193,22 @@ export function PolicyView() {
                 {view.recipients.map((r) => (
                   <li key={r} className="flex items-center justify-between gap-2">
                     <Address address={r} label={names.known(r)} avatar />
-                    <LabelDialog subject={r} initial={names.known(r) ?? ""} onSave={(name) => setAddressLabel(r, name)}>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Name ${names.address(r)}`}>
-                        <Tag />
-                      </Button>
-                    </LabelDialog>
+                    <span className="flex items-center">
+                      <LabelDialog
+                        subject={r}
+                        initial={names.known(r) ?? ""}
+                        onSave={(name) => setAddressLabel(r, name)}
+                      >
+                        <Button variant="ghost" size="icon-sm" aria-label={`Name ${names.address(r)}`}>
+                          <Tag />
+                        </Button>
+                      </LabelDialog>
+                      {change(<RemoveRecipient recipient={r} {...props} />)}
+                    </span>
                   </li>
                 ))}
               </ul>
+              {change(<AddRecipient {...props} />)}
               {view.recipients.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}
               {!view.listsComplete && (
                 <p className="text-muted-foreground text-xs">

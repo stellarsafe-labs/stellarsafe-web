@@ -104,6 +104,23 @@ describe("rule changes", () => {
     expect(actionChanges(action, { view, names })[0]).toMatchObject(change);
   });
 
+  it("compares approval levels range by range, also when the ranges moved", () => {
+    const policy = {
+      maxAmount: 20_000_0000000n,
+      tiers: [
+        { minAmount: 0n, approvals: 1 },
+        { minAmount: 1000_0000000n, approvals: 3 },
+      ],
+    };
+    expect(actionChanges({ type: "SetAssetPolicy", token: USDC, policy }, { view, names })).toEqual([
+      { label: "Largest payment", before: "20,000 USDC", after: "20,000 USDC" },
+      { label: "Below 500 USDC", before: "1 approval", after: "1 approval" },
+      { label: "500 USDC to just below 1,000 USDC", before: "2 approvals", after: "1 approval" },
+      { label: "1,000 USDC to just below 5,000 USDC", before: "2 approvals", after: "3 approvals" },
+      { label: "5,000 USDC or more", before: "3 approvals", after: "3 approvals" },
+    ]);
+  });
+
   it("doesn't claim there was no budget when the list may be incomplete", () => {
     const action: Action = { type: "RemoveBudget", department: 9, token: USDC };
     expect(actionChanges(action, { view, names })[0].before).toBe("none");

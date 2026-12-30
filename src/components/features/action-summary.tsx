@@ -15,7 +15,7 @@ export function ActionSummary({ action, view, names }: { action: Action; view: T
           <div key={c.label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2">
             <dt className="text-muted-foreground">{c.label}</dt>
             <dd className="min-w-0 font-medium break-words">
-              {c.before !== undefined && (
+              {c.before !== undefined && c.before !== c.after && (
                 <>
                   <span className="sr-only">from </span>
                   <span className="text-muted-foreground font-normal">{c.before}</span>
@@ -24,6 +24,7 @@ export function ActionSummary({ action, view, names }: { action: Action; view: T
                 </>
               )}
               {c.after}
+              {c.before === c.after && <span className="text-muted-foreground font-normal"> (no change)</span>}
             </dd>
           </div>
         ))}

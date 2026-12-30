@@ -25,6 +25,7 @@ import {
   requiredApprovals,
   toRoleMask,
 } from "@stellarsafe/sdk";
+import type { TreasuryView } from "./gateway";
 
 /**
  * An in-memory copy of the `stellarsafe-contracts` treasury (v0.1.0-rc.1), for demo mode.
@@ -212,6 +213,41 @@ export class TreasurySimulator {
       },
     ];
     return sim;
+  }
+
+  /**
+   * Whether the contract would refuse to carry out a rule change as things stand. It accepts many of
+   * those as proposals, and only refuses them at the end, after the approvals and the waiting period.
+   */
+  static check(view: TreasuryView, action: Exclude<Action, { type: "Payment" }>): ContractErrorName | undefined {
+    if (action.type === "Unknown" || action.type === "Upgrade") return undefined;
+    const byToken = <T>(pick: (a: TreasuryView["assets"][number]) => T | undefined) =>
+      Object.fromEntries(view.assets.flatMap((a) => (pick(a) === undefined ? [] : [[a.token, pick(a) as T]])));
+    const state: TreasuryState = {
+      id: view.id,
+      config: view.config,
+      members: [...view.members],
+      assets: view.assets.map((a) => a.token),
+      policies: byToken((a) => a.policy),
+      timelocks: byToken((a) => a.timelock),
+      budgets: Object.fromEntries(view.budgets.map((b) => [budgetKey(b.department, b.token), b])),
+      usage: {},
+      epochs: {},
+      allowlist: [...view.recipients],
+      independentExecutor: view.independentExecutor,
+      proposals: [],
+      nextId: 0n,
+      balances: {},
+    };
+    const sim = new TreasurySimulator(structuredClone(state), () => view.ledgerTime);
+    const error = sim.attempt(() => {
+      sim.prevalidate(sim.state, action);
+      sim.applyGovernance(sim.state, action);
+      checkInvariants(sim.state);
+    });
+    // A budget we don't know of may still exist.
+    if (error === "NotConfigured" && action.type === "RemoveBudget" && !view.listsComplete) return undefined;
+    return error ?? undefined;
   }
 
   /* ---- writes ---- */

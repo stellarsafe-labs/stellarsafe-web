@@ -1,12 +1,19 @@
 import { TriangleAlert } from "lucide-react";
 import { budgetWindow } from "@stellarsafe/sdk";
-import type { TreasuryView } from "@/lib/contract/gateway";
+import type { TreasuryBudget, TreasuryView } from "@/lib/contract/gateway";
 import { fmtDate } from "@/lib/format";
 import { money, per } from "@/lib/treasury/describe";
 import type { Names } from "@/lib/treasury/labels";
 import { cn } from "@/lib/utils";
 
-export function BudgetMeters({ view, names }: { view: TreasuryView; names: Names }) {
+interface Props {
+  view: TreasuryView;
+  names: Names;
+  /** Buttons next to each budget. */
+  actions?: (budget: TreasuryBudget) => React.ReactNode;
+}
+
+export function BudgetMeters({ view, names, actions }: Props) {
   return (
     <div className="space-y-4">
       {view.budgets.length === 0 && <p className="text-muted-foreground text-sm">No budgets found.</p>}
@@ -18,10 +25,11 @@ export function BudgetMeters({ view, names }: { view: TreasuryView; names: Names
           const resets = b.period.type !== "Unknown" && Number(budgetWindow(b.period, view.ledgerTime).end) * 1000;
           return (
             <li key={`${b.department}:${b.token}`} className="space-y-1.5">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
                 <span className="font-medium">{name}</span>
-                <span className="text-muted-foreground tabular">
+                <span className="text-muted-foreground tabular flex items-center gap-1">
                   {money(view, b.token, b.limit)} {per(b.period)}
+                  {actions?.(b)}
                 </span>
               </div>
               <div

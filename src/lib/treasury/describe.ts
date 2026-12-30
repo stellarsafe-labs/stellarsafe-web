@@ -39,13 +39,17 @@ export function duration(seconds: bigint): string {
   return plural(seconds, "second");
 }
 
+/** A token's symbol and decimals, if they could be read. */
+export const tokenDetails = (view: TreasuryView, token: Address) =>
+  (view.assets.find((a) => a.token === token)?.info ?? view.otherTokens.find((t) => t.id === token))?.details;
+
 export function tokenSymbol(view: TreasuryView, token: Address): string {
-  return view.assets.find((a) => a.token === token)?.info.details?.symbol ?? shortAddress(token);
+  return tokenDetails(view, token)?.symbol ?? shortAddress(token);
 }
 
 /** An exact amount with its token. If the token's decimals are unknown it says so rather than guess. */
 export function money(view: TreasuryView, token: Address, amount: bigint): string {
-  const details = view.assets.find((a) => a.token === token)?.info.details;
+  const details = tokenDetails(view, token);
   if (!details) return `${amount} units of ${shortAddress(token)}`;
   const { decimals, symbol } = details;
   return `${formatAmount(amount, { decimals, maxFraction: decimals })} ${symbol}`;
@@ -73,21 +77,31 @@ export const ROLE_TEXT: Record<RoleName, { label: string; can: string }> = {
 
 export const rolesText = (mask: number) => list(roleNames(mask).map((r) => ROLE_TEXT[r].label.toLowerCase()));
 
+/** What to call the payments between one approval level and the next. */
+function amountRange(view: TreasuryView, token: Address, from: bigint, to: bigint | undefined): string {
+  if (to === undefined) return from === 0n ? "Any amount" : `${money(view, token, from)} or more`;
+  const below = money(view, token, to);
+  return from === 0n ? `Below ${below}` : `${money(view, token, from)} to just below ${below}`;
+}
+
 /** One line per approval level, smallest payments first. */
 export function tierLines(view: TreasuryView, token: Address, policy: AssetPolicy): [string, string][] {
-  return policy.tiers.map(({ minAmount, approvals }, i) => {
-    const next = policy.tiers[i + 1]?.minAmount;
-    const from = money(view, token, minAmount);
-    const range =
-      next === undefined
-        ? minAmount === 0n
-          ? "Any amount"
-          : `${from} or more`
-        : minAmount === 0n
-          ? `Below ${money(view, token, next)}`
-          : `${from} to just below ${money(view, token, next)}`;
-    return [range, plural(approvals, "approval")];
-  });
+  return policy.tiers.map(({ minAmount, approvals }, i) => [
+    amountRange(view, token, minAmount, policy.tiers[i + 1]?.minAmount),
+    plural(approvals, "approval"),
+  ]);
+}
+
+/** Two policies side by side: every amount range that has its own level in either of them. */
+function compareTiers(view: TreasuryView, token: Address, now: AssetPolicy | undefined, next: AssetPolicy): Change[] {
+  const starts = [...new Set([...(now?.tiers ?? []), ...next.tiers].map((t) => t.minAmount))].sort((a, b) =>
+    a < b ? -1 : 1,
+  );
+  return starts.map((from, i) => ({
+    label: amountRange(view, token, from, starts[i + 1]),
+    before: now && plural(requiredApprovals(now, from), "approval"),
+    after: plural(requiredApprovals(next, from), "approval"),
+  }));
 }
 
 /** Approvals an action needs under the current rules. Undefined if its token can't be spent. */
@@ -201,20 +215,15 @@ export function actionChanges(action: Action, { view, names }: Context): Change[
           after: duration(action.seconds),
         },
       ];
-    case "SetAssetPolicy": {
-      const lines = (policy: AssetPolicy) =>
-        tierLines(view, action.token, policy)
-          .map((l) => l.join(": "))
-          .join("; ");
+    case "SetAssetPolicy":
       return [
         {
           label: "Largest payment",
           before: asset && money(view, action.token, asset.policy.maxAmount),
           after: money(view, action.token, action.policy.maxAmount),
         },
-        { label: "Approvals", before: asset && lines(asset.policy), after: lines(action.policy) },
+        ...compareTiers(view, action.token, asset?.policy, action.policy),
       ];
-    }
     case "RemoveAssetPolicy":
       return [{ label: `Payments in ${tokenSymbol(view, action.token)}`, before: "allowed", after: "not allowed" }];
     case "SetBudget":

@@ -88,6 +88,15 @@ export function ProgressCard({ item, view, names, now }: Props) {
             </span>
           </p>
         )}
+        {stage !== "blocked" && status.problem && (
+          <p className="border-warning/40 bg-warning/10 flex items-start gap-2 rounded-lg border p-3 text-sm">
+            <OctagonAlert className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              <span className="font-medium">As things stand, this can&apos;t be applied,</span> even with every
+              approval. {status.problem}
+            </span>
+          </p>
+        )}
         {status.approvalsLost > 0 && (
           <p className="border-warning/40 bg-warning/10 rounded-lg border p-3 text-sm">
             Some approvals no longer count, because the rules or members changed after they were given. Those members

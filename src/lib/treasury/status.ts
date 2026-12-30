@@ -1,6 +1,7 @@
 import { ContractError, budgetWindow, describeContractError } from "@stellarsafe/sdk";
 import type { ProposalView, TreasuryView } from "@/lib/contract/gateway";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import { changeProblem } from "./changes";
 import { approvalsNeeded, duration, money, plural } from "./describe";
 import type { Names } from "./labels";
 
@@ -19,6 +20,8 @@ export interface ProposalStatus {
   approvalsLost: number;
   /** What is stopping it, in plain words. */
   reason?: string;
+  /** The contract would refuse this rule change in the end, even with every approval. */
+  problem?: string;
 }
 
 /** Where a proposal stands. `now` is ledger time in milliseconds. */
@@ -38,14 +41,18 @@ export function proposalStatus(
   }
 
   const readyAt = state.readyAt === undefined ? undefined : Number(state.readyAt) * 1000;
+  const { action } = proposal;
+  const problem = action.type === "Payment" ? undefined : changeProblem(view, action);
   const open = {
     ...base,
+    problem,
     open: true,
     readyAt,
     approvalsLost: proposal.approvals.length - state.approvals,
   };
   const blocker = state.blockedBy?.name;
-  if (!state.blockedBy) return { ...open, stage: "ready" };
+  const ready: ProposalStatus = problem ? { ...open, stage: "blocked", reason: problem } : { ...open, stage: "ready" };
+  if (!state.blockedBy) return ready;
   switch (blocker) {
     case "InsufficientApprovals": {
       const missing = (required ?? 0) - state.approvals;
@@ -53,7 +60,7 @@ export function proposalStatus(
     }
     case "TimelockActive":
       // The countdown may end between two reads of the chain.
-      if (readyAt !== undefined && now >= readyAt) return { ...open, stage: "ready" };
+      if (readyAt !== undefined && now >= readyAt) return ready;
       return { ...open, stage: "waiting", reason: `Waiting period until ${fmtDateTime(readyAt!)}.` };
     default:
       return { ...open, stage: "blocked", reason: blockerText(view, proposal, state.blockedBy, names, now) };

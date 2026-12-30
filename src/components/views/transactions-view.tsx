@@ -19,7 +19,7 @@ import { isDemo } from "@/lib/config";
 import { explorer } from "@/lib/stellar/network";
 import { downloadFile, fmtDateTime, fmtIso, toCsv } from "@/lib/format";
 import { useHistory, useTreasury, useTreasuryId } from "@/lib/query/hooks";
-import { money } from "@/lib/treasury/describe";
+import { money, tokenDetails } from "@/lib/treasury/describe";
 import { useNames } from "@/lib/treasury/labels";
 import type { HistoryEntry } from "@/lib/treasury/records";
 import { cn } from "@/lib/utils";
@@ -80,7 +80,7 @@ export function TransactionsView() {
       `stellarsafe-payments-${id.slice(0, 8)}.csv`,
       toCsv(
         rows.map((t) => {
-          const details = view.assets.find((a) => a.token === t.token)?.info.details;
+          const details = tokenDetails(view, t.token);
           return {
             timestamp_utc: fmtIso(t.at),
             direction: t.direction,

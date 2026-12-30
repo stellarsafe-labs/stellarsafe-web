@@ -34,7 +34,11 @@ const cursor = (ledger: number) => `${BigInt(ledger) << 32n}-0`;
 function records({ hasApi = false, events = [] as unknown[], storage = memory() } = {}) {
   const client = {
     getLedgerTime: async () => ({ sequence: 200_000 }),
-    getEvents: vi.fn(async (_: object) => ({ events, cursor: cursor(200_000), latestLedger: 200_000 })),
+    getEvents: vi.fn<(query: object) => Promise<object>>(async () => ({
+      events,
+      cursor: cursor(200_000),
+      latestLedger: 200_000,
+    })),
     treasury: () => ({ getProposalCount: async () => 3n, listProposals: async () => PROPOSALS }),
   };
   return { client, storage, records: new LiveRecords(client as never, hasApi, storage) };

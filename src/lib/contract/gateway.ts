@@ -42,6 +42,8 @@ export interface TreasuryView {
   members: readonly Member[];
   independentExecutor: boolean;
   assets: TreasuryAsset[];
+  /** Tokens without payment rules that a proposal or budget mentions, so their amounts can be shown. */
+  otherTokens: TokenInfo[];
   /**
    * The contract can confirm a budget or an allowed recipient, but can't list them. These are the
    * ones we knew to ask about. When `listsComplete` is false there may be more: say so.
@@ -90,6 +92,8 @@ export interface PreparedWrite<T> {
  */
 export interface TreasuryGateway {
   getTreasury(id: Address): Promise<TreasuryView>;
+  /** Look up a token by its contract address. Without `details`, it is not a token we can read. */
+  getToken(id: Address): Promise<TokenInfo>;
   /** All proposals the contract still has, newest first. */
   getProposals(id: Address): Promise<ProposalView[]>;
   getProposal(id: Address, proposalId: bigint): Promise<ProposalView>;

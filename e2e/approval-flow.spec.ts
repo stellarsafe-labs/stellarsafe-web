@@ -77,6 +77,36 @@ test("a waiting period ends, and only then can the payment go out", async ({ pag
   await expect(page.getByRole("button", { name: "Pay now" })).toBeVisible();
 });
 
+test("adding a member takes a proposal, two approvals and a day", async ({ page }) => {
+  await connectAs(page, /Chloé Martin/);
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.getByRole("link", { name: "Members" }).click();
+  await page.getByRole("button", { name: "Change Chloé Martin's roles" }).click();
+  await page.getByRole("checkbox", { name: "Approver" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Needs 2 approvals, then waits 1 day.");
+  await page.getByRole("button", { name: "Review" }).click();
+  await sign(page, "Sign and propose", /waiting period of 1 day/);
+  await page.waitForURL(/\/proposals\/\d+$/);
+  const url = page.url();
+
+  for (const [name, says] of [
+    ["Ben Lindqvist", /approval 1 of 2/],
+    ["Ada Okafor", /A waiting period of 1 day starts/],
+  ] as const) {
+    await actAs(page, name);
+    await page.goto(url);
+    await page.getByRole("button", { name: "Approve" }).click();
+    await sign(page, "Sign approval", says);
+  }
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply change" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip a day" }).click();
+  await page.getByRole("button", { name: "Apply change" }).click();
+  await sign(page, "Sign and apply", /rules change as soon as this is confirmed/);
+  await page.getByRole("link", { name: "Members" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Chloé Martin" })).toContainText("Approver");
+});
+
 test("a guardian can veto, and a guest can only look", async ({ page }) => {
   await connectAs(page, /Eve Tanaka/);
   await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();

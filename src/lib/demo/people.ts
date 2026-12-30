@@ -51,6 +51,9 @@ export const VENDORS = {
 export const NEWCOMER = { address: demoAccount("farah"), label: "Farah Idris" };
 
 export const USDC = demoContract("usdc");
+/** A second token, to try adding one. */
+export const EURC = demoContract("eurc");
 export const DEMO_TOKENS: Record<string, { symbol: string; decimals: number }> = {
   [USDC]: { symbol: "USDC", decimals: 7 },
+  [EURC]: { symbol: "EURC", decimals: 7 },
 };

@@ -3,13 +3,17 @@ import { Buffer } from "buffer";
 import {
   type PreparedWrite,
   type ProposalView,
+  type TokenInfo,
   type TreasuryGateway,
   TreasuryNotFoundError,
   type TreasuryView,
 } from "@/lib/contract/gateway";
+import { mentionedTokens } from "@/lib/contract/mentioned";
 import { TreasurySimulator } from "@/lib/contract/simulator";
 import { DEMO_TOKENS, demoContract } from "./people";
 import { type DemoData, type DemoStore, type DemoTreasury, ledgerAt, randomHash, toSeconds } from "./store";
+
+const tokenInfo = (id: Address): TokenInfo => ({ id, details: DEMO_TOKENS[id] });
 
 /** Pretend network delay. */
 const wait = (ms: number) => new Promise((done) => setTimeout(done, process.env.NODE_ENV === "test" ? 0 : ms));
@@ -37,9 +41,10 @@ export class DemoGateway implements TreasuryGateway {
         token,
         policy: state.policies[token],
         timelock: state.timelocks[token],
-        info: { id: token, details: DEMO_TOKENS[token] },
+        info: tokenInfo(token),
         balance: state.balances[token] ?? 0n,
       })),
+      otherTokens: mentionedTokens(state.proposals, state.assets).map(tokenInfo),
       budgets: Object.keys(state.budgets)
         .map((key) => {
           const [department, token] = key.split(":");
@@ -53,6 +58,11 @@ export class DemoGateway implements TreasuryGateway {
       ledgerTime: toSeconds(now),
     };
     return structuredClone(view);
+  }
+
+  async getToken(id: Address) {
+    await wait(200);
+    return tokenInfo(id);
   }
 
   async getProposals(id: Address): Promise<ProposalView[]> {
