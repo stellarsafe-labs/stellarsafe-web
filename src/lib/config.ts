@@ -11,6 +11,9 @@ const schema = z.object({
   horizonUrl: z.url().optional(),
   /** Optional in live mode: adds shared names, descriptions, full history and notifications. */
   apiUrl: z.url().optional(),
+  /** On a public site: where the demo and the live build are, so that they can link to each other. */
+  demoUrl: z.url().optional(),
+  liveUrl: z.url().optional(),
   siteUrl: z.url().default("http://localhost:3000"),
   /** Optional endpoint that receives client error reports (JSON via sendBeacon). */
   errorReportUrl: z.url().optional(),
@@ -27,6 +30,8 @@ const parsed = schema.safeParse({
   rpcUrl: empty(process.env.NEXT_PUBLIC_SOROBAN_RPC_URL),
   horizonUrl: empty(process.env.NEXT_PUBLIC_HORIZON_URL),
   apiUrl: empty(process.env.NEXT_PUBLIC_API_URL),
+  demoUrl: empty(process.env.NEXT_PUBLIC_DEMO_URL),
+  liveUrl: empty(process.env.NEXT_PUBLIC_LIVE_URL),
   siteUrl: empty(process.env.NEXT_PUBLIC_SITE_URL),
   errorReportUrl: empty(process.env.NEXT_PUBLIC_ERROR_REPORT_URL),
   release: empty(process.env.NEXT_PUBLIC_RELEASE),

@@ -186,3 +186,19 @@ test("a11y: creating a treasury, step by step", async ({ page }) => {
   const results = await scan(page);
   expect(results.violations.map((v) => `new treasury ${v.id}: ${v.nodes[0].target}`)).toEqual([]);
 });
+
+test("the landing page leads into the demo", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Try the demo" }).click();
+  await page.waitForURL("**/connect");
+  await expect(page.getByRole("button", { name: /Ada Okafor/ })).toBeVisible();
+});
+
+test("the landing page's example fits a 375 px phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto("/");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  // On two lines, the text spills out of its pill.
+  const badge = page.getByText("Needs approvals", { exact: true });
+  expect(await badge.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+});

@@ -26,6 +26,8 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Guardian actions: veto a proposal, and pause all payments. A banner shows on every page while paused.
 - Waiting periods with a countdown, and what blocks each proposal.
 - Deposits from the app.
+- A public demo site and a public live site can link to each other, and anyone can look at the shared testnet treasury.
+- A daily check that reads the shared testnet treasury with the real app.
 - Demo mode: a simulated treasury that runs in the browser, with personas to switch between.
 - Create-treasury wizard, and joining a treasury by contract id.
 - Treasury overview with balances, department budgets, open proposals and an outflow chart.

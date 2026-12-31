@@ -30,6 +30,18 @@ test("anyone can look at the shared testnet treasury without a wallet", async ({
   expect(problems).toEqual([]);
 });
 
+test("the landing page and the lookup lead to it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "See a treasury on testnet" }).click();
+  await page.waitForURL(`**${TREASURY}`);
+
+  await page.goto("/treasuries/join");
+  await page.getByRole("button", { name: /the project's testnet treasury/ }).click();
+  await page.getByRole("button", { name: "Look up" }).click();
+  await page.getByRole("link", { name: "View read-only" }).click();
+  await page.waitForURL(`**${TREASURY}`);
+});
+
 test("live screens have no accessibility problems", async ({ page }) => {
   for (const path of ["", "/proposals", "/members", "/policies", "/activity"]) {
     await page.goto(TREASURY + path);

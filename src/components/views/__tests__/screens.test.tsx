@@ -138,6 +138,15 @@ describe("TreasuriesView and JoinView", () => {
     expect(await screen.findByText("Orbit Grants Committee")).toBeInTheDocument();
     expect(screen.getByText(/3 members · 65,500 USDC/)).toBeInTheDocument();
   });
+
+  it("lets anyone look, also without a wallet", async () => {
+    startDemo();
+    show(<JoinView />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Use the address of Orbit Grants Committee" }));
+    await user.click(screen.getByRole("button", { name: "Look up" }));
+    expect(await screen.findByRole("link", { name: "View read-only" })).toHaveAttribute("href", `/t/${ORBIT}`);
+  });
 });
 
 describe("SettingsView", () => {

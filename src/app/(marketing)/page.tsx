@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/docs/code-block";
 import { SDK_READ_EXAMPLE } from "@/components/docs/sdk-examples";
 import { ORG_URL, REPOS } from "@/lib/links";
-import { isDemo } from "@/lib/config";
+import { SITE_LINKS } from "@/lib/site-links";
 
 const RULES = [
   {
@@ -73,7 +73,7 @@ function PolicyPreviewMock() {
             <p className="text-muted-foreground font-mono text-xs">Proposal #42</p>
             <p className="font-medium">GPU capacity for load testing</p>
           </div>
-          <span className="border-info/20 bg-info/10 text-info inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs font-medium">
+          <span className="border-info/20 bg-info/10 text-info inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap">
             Needs approvals
           </span>
         </div>
@@ -125,19 +125,21 @@ export default function LandingPage() {
             </p>
             <div className="flex flex-wrap gap-3">
               <Button asChild size="lg" className="h-10 px-4">
-                <Link href="/connect">
-                  {isDemo ? "Try the interactive demo" : "Launch app"} <ArrowRight aria-hidden />
+                <Link href={SITE_LINKS.demo ?? "/treasuries"}>
+                  {SITE_LINKS.demo ? "Try the demo" : "Open the app"} <ArrowRight aria-hidden />
                 </Link>
               </Button>
-              <Button asChild size="lg" variant="outline" className="h-10 px-4">
-                <Link href="/docs">Read the docs</Link>
-              </Button>
+              {SITE_LINKS.testnetTreasury && (
+                <Button asChild size="lg" variant="outline" className="h-10 px-4">
+                  <Link href={SITE_LINKS.testnetTreasury}>See a treasury on testnet</Link>
+                </Button>
+              )}
             </div>
             <p className="text-muted-foreground text-xs">
-              No sign-up.{" "}
-              {isDemo
-                ? "The demo runs a simulated contract in your browser."
-                : "Connect a Stellar wallet to get started."}
+              {SITE_LINKS.demo &&
+                "The demo runs in your browser with the real contract's rules. No wallet, no sign-up. "}
+              {SITE_LINKS.testnetTreasury &&
+                "The testnet treasury is real, uses test money, and is open for anyone to look at."}
             </p>
           </div>
           <PolicyPreviewMock />
