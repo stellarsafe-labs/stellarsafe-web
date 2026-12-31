@@ -7,8 +7,10 @@ alone, and rules change only by a proposal that members approve.
 > **Testnet software.** The StellarSafe contracts have not completed an independent security review.
 > The app refuses to run against mainnet unless `NEXT_PUBLIC_ALLOW_MAINNET=true` is set.
 >
-> **Only demo mode works today.** Live mode does not match the current `stellarsafe-contracts` treasury yet.
-> See the [changelog](CHANGELOG.md).
+> **Live mode is new.** It reads the real treasury on testnet, checked every day. A payment signed with a real
+> wallet has not been tried yet; see the [changelog](CHANGELOG.md).
+
+![The overview of the demo treasury: its money, open proposals and budgets](docs/images/overview.png)
 
 ## Quick start
 
@@ -33,6 +35,46 @@ To look around without being a member, open the project's [shared testnet treasu
 
 [release]: https://github.com/stellarsafe-labs/stellarsafe-contracts/releases/tag/v0.1.0-rc.1
 [testnet]: https://github.com/stellarsafe-labs/stellarsafe-contracts/blob/main/docs/TESTNET.md
+
+## Two-minute walkthrough
+
+Start the app in demo mode and choose **Try the demo**. Amounts and people are made up; the rules are the
+contract's own.
+
+1. **Propose.** Continue as _Chloé Martin_ and open _Nebula Labs Treasury_. Choose **New payment** and pay
+   _Pixelcraft Studio_ 600 USDC from the _Marketing_ budget. Before you sign, the app says that 500 USDC or more
+   needs two approvals.
+2. **Approve.** Chloé can't approve payments. In the wallet menu, act as _Ben Lindqvist_, open the proposal and
+   approve it. It now shows 1 of 2 approvals, and still can't be paid.
+3. **Approve again and pay.** Act as _Dev Raman_, approve, then choose **Pay now**. _History_ shows who did what.
+4. **Wait.** Open _Winter hackathon prizes_ under _Proposals_. It has its approvals, but a waiting period is
+   running. **Skip a day** ends it.
+5. **Stop.** Act as _Eve Tanaka_, the guardian. Veto a proposal, or pause all payments with one signature.
+   Resuming takes a proposal that members approve.
+
+![A payment that still needs an approval, with who approved and what is missing](docs/images/proposal.png)
+
+The same screens on the shared testnet treasury, read from the chain without a wallet:
+
+![The shared testnet treasury in live mode](docs/images/testnet.png)
+
+## How the four repos connect
+
+```mermaid
+flowchart LR
+  you([Member with a wallet]) -->|reviews and signs| web
+  web["<b>stellarsafe-web</b><br/>this app"] --> sdk["<b>stellarsafe-sdk</b><br/>TypeScript client"]
+  sdk -->|reads, simulates, sends| rpc[Stellar RPC]
+  rpc --> contract["<b>stellarsafe-contracts</b><br/>treasury: holds the money,<br/>enforces the rules"]
+  web -.->|optional: names, descriptions,<br/>full history, notifications| api["<b>stellarsafe-api</b><br/>indexer and backend"]
+  api -->|uses the SDK to read events| rpc
+```
+
+The contract is the authority. The API can't move money, and the app works without it.
+
+- [stellarsafe-contracts](https://github.com/stellarsafe-labs/stellarsafe-contracts)
+- [stellarsafe-sdk](https://github.com/stellarsafe-labs/stellarsafe-sdk)
+- [stellarsafe-api](https://github.com/stellarsafe-labs/stellarsafe-api)
 
 ## Screens
 
