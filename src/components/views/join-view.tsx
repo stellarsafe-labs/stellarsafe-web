@@ -12,7 +12,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { RoleBadges } from "@/components/shared/role-badges";
 import { CopyButton } from "@/components/shared/copy-button";
 import { isContractAddress } from "@/lib/stellar/address";
-import { isDemo } from "@/lib/config";
+import { config, isDemo } from "@/lib/config";
+import { SHARED_TESTNET_TREASURY } from "@/lib/contract/release";
 import type { TreasuryView } from "@/lib/contract/gateway";
 import { ORBIT } from "@/lib/demo/seed";
 import { getBackend } from "@/lib/treasury/backend";
@@ -20,6 +21,12 @@ import { money, plural } from "@/lib/treasury/describe";
 import type { TreasuryInfo } from "@/lib/treasury/records";
 import { errorText } from "@/lib/treasury/status";
 import { useWallet } from "@/lib/wallet/wallet-provider";
+
+const example = isDemo
+  ? { id: ORBIT, name: "Orbit Grants Committee" }
+  : config.network === "testnet"
+    ? { id: SHARED_TESTNET_TREASURY, name: "the project's testnet treasury" }
+    : undefined;
 
 export function JoinView() {
   const { address, setConnectDialogOpen } = useWallet();
@@ -75,11 +82,11 @@ export function JoinView() {
               {error ? (
                 <FieldError>{error}</FieldError>
               ) : (
-                isDemo && (
+                example && (
                   <FieldDescription>
-                    Demo:{" "}
-                    <button type="button" className="underline" onClick={() => setInput(ORBIT)}>
-                      use the Orbit Grants Committee address
+                    Just looking?{" "}
+                    <button type="button" className="underline" onClick={() => setInput(example.id)}>
+                      Use the address of {example.name}
                     </button>
                   </FieldDescription>
                 )
@@ -107,9 +114,12 @@ export function JoinView() {
             {!address ? (
               <Alert>
                 <AlertTitle>Connect your wallet to check membership</AlertTitle>
-                <AlertDescription>
-                  <Button size="sm" className="mt-2 w-fit" onClick={() => setConnectDialogOpen(true)}>
+                <AlertDescription className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => setConnectDialogOpen(true)}>
                     Connect wallet
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/t/${found.view.id}`}>View read-only</Link>
                   </Button>
                 </AlertDescription>
               </Alert>

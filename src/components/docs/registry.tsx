@@ -473,6 +473,13 @@ function SelfHosting() {
           </tr>
           <tr>
             <td>
+              <code>NEXT_PUBLIC_DEMO_URL</code>, <code>NEXT_PUBLIC_LIVE_URL</code>
+            </td>
+            <td>—</td>
+            <td>Optional. Lets a demo site and a live site link to each other.</td>
+          </tr>
+          <tr>
+            <td>
               <code>NEXT_PUBLIC_SITE_URL</code>
             </td>
             <td>
@@ -499,6 +506,11 @@ function SelfHosting() {
       <p>
         Build with <code>npm run build</code> and serve with <code>npm start</code>, or deploy to any Next.js host.
         Configuration is validated at startup and the build fails fast on invalid values.
+      </p>
+      <p>
+        Demo and live are chosen when building. For a public site, deploy this repository twice: once with{" "}
+        <code>NEXT_PUBLIC_DATA_SOURCE=demo</code> and once with <code>live</code>. Give each its own{" "}
+        <code>NEXT_PUBLIC_SITE_URL</code>, and the address of the other one. No secrets are needed.
       </p>
     </>
   );
