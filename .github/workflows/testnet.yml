@@ -1,0 +1,39 @@
+name: Testnet
+
+# Reads the shared testnet treasury with the real app. It has no keys and signs nothing.
+# A failure can also mean that testnet was reset or is down: check docs/TESTNET.md in
+# stellarsafe-contracts for a new treasury address before looking for a bug here.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  read-only:
+    name: Read the shared treasury
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- testnet
+        env:
+          STELLARSAFE_TESTNET: "1"
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_DATA_SOURCE: live
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:live
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
