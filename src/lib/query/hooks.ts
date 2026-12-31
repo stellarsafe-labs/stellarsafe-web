@@ -2,27 +2,27 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { getDataSource } from "@/lib/data";
-import { personaByAddress } from "@/lib/data/demo/personas";
-import { findMember } from "@/lib/domain/policy";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ProposalText } from "@/lib/api/metadata";
+import type { ProposalView, TreasuryView } from "@/lib/contract/gateway";
+import { getBackend } from "@/lib/treasury/backend";
+import { type Context, actionTitle } from "@/lib/treasury/describe";
+import { useNames } from "@/lib/treasury/labels";
+import { type ProposalStatus, proposalStatus } from "@/lib/treasury/status";
 import { useWallet } from "@/lib/wallet/wallet-provider";
-import { shortAddress } from "@/lib/stellar/address";
-import { isDemo } from "@/lib/config";
 
 export const qk = {
+  account: ["account"] as const,
   treasuries: (address: string | null) => ["account", address, "treasuries"] as const,
-  prefs: (address: string | null, id: string) => ["account", address, "prefs", id] as const,
   treasury: (id: string) => ["treasury", id] as const,
-  state: (id: string) => ["treasury", id, "state"] as const,
+  view: (id: string) => ["treasury", id, "view"] as const,
   proposals: (id: string) => ["treasury", id, "proposals"] as const,
-  metadata: (id: string) => ["treasury", id, "metadata"] as const,
-  proposalMeta: (id: string) => ["treasury", id, "proposal-meta"] as const,
-  activity: (id: string) => ["treasury", id, "activity"] as const,
-  transactions: (id: string) => ["treasury", id, "transactions"] as const,
+  info: (id: string) => ["treasury", id, "info"] as const,
+  texts: (id: string) => ["treasury", id, "texts"] as const,
+  history: (id: string) => ["treasury", id, "history"] as const,
 };
 
-/** Chain state is polled so approvals by other members show up without a reload. */
+/** The chain is polled, so other members' approvals show up without a reload. */
 const CHAIN_POLL_MS = 15_000;
 
 export function useTreasuryId(): string {
@@ -30,95 +30,131 @@ export function useTreasuryId(): string {
   return decodeURIComponent(params.treasuryId);
 }
 
-export function useMyTreasuries() {
-  const { address } = useWallet();
+/** The treasury's state on chain. */
+export function useTreasury(id: string) {
   return useQuery({
-    queryKey: qk.treasuries(address),
-    queryFn: () => getDataSource().listTreasuries(address!),
-    enabled: !!address,
-  });
-}
-
-export function useTreasuryState(id: string) {
-  return useQuery({
-    queryKey: qk.state(id),
-    queryFn: () => getDataSource().getTreasuryState(id),
+    queryKey: qk.view(id),
+    queryFn: () => getBackend().gateway.getTreasury(id),
     refetchInterval: CHAIN_POLL_MS,
   });
 }
 
-export function useProposals(id: string) {
+export function useTreasuryInfo(id: string) {
   return useQuery({
-    queryKey: qk.proposals(id),
-    queryFn: () => getDataSource().getProposals(id),
-    refetchInterval: CHAIN_POLL_MS,
-  });
-}
-
-export function useTreasuryMetadata(id: string) {
-  return useQuery({
-    queryKey: qk.metadata(id),
-    queryFn: () => getDataSource().getTreasuryMetadata(id),
+    queryKey: qk.info(id),
+    queryFn: () => getBackend().records.getInfo(id),
     staleTime: 60_000,
   });
 }
 
-export function useProposalMetadata(id: string) {
-  return useQuery({
-    queryKey: qk.proposalMeta(id),
-    queryFn: () => getDataSource().getProposalMetadata(id),
-    staleTime: 30_000,
-  });
+export function useHistory(id: string) {
+  return useQuery({ queryKey: qk.history(id), queryFn: () => getBackend().records.getHistory(id) });
 }
 
-export function useActivity(id: string) {
-  return useQuery({ queryKey: qk.activity(id), queryFn: () => getDataSource().getActivity(id) });
+export interface TreasuryListItem {
+  id: string;
+  name?: string;
+  /** Undefined when the contract could not be read. */
+  view?: TreasuryView;
 }
 
-export function useTransactions(id: string) {
-  return useQuery({ queryKey: qk.transactions(id), queryFn: () => getDataSource().getTransactions(id) });
-}
-
-export function useNotificationPrefs(id: string) {
+export function useMyTreasuries() {
   const { address } = useWallet();
   return useQuery({
-    queryKey: qk.prefs(address, id),
-    queryFn: () => getDataSource().getNotificationPreferences(id, address!),
+    queryKey: qk.treasuries(address),
     enabled: !!address,
+    queryFn: async (): Promise<TreasuryListItem[]> => {
+      const { gateway, records } = getBackend();
+      const ids = await records.listTreasuries(address!);
+      return Promise.all(
+        ids.map(async (id) => {
+          const [view, info] = await Promise.all([
+            gateway.getTreasury(id).catch(() => undefined),
+            records.getInfo(id).catch(() => undefined),
+          ]);
+          return { id, name: info?.name, view };
+        }),
+      );
+    },
   });
 }
 
-/** The connected wallet's on-chain membership in this treasury (undefined if not a member). */
+/** The connected wallet's membership, read from the contract. Undefined if it is not a member. */
 export function useMe(id: string) {
   const { address } = useWallet();
-  const state = useTreasuryState(id);
-  return useMemo(() => (state.data ? findMember(state.data, address) : undefined), [state.data, address]);
+  const { data: view } = useTreasury(id);
+  return useMemo(() => view?.members.find((m) => m.address === address), [view, address]);
 }
 
 /**
- * Human label for an address: API member label → allowlist label → demo
- * persona → shortened address. Labels are cosmetic; the address is always shown too.
+ * Ledger time in milliseconds, ticking between reads. The contract decides by this clock, not by
+ * the one on the user's device.
  */
-export function useAddressLabel(id: string) {
-  const meta = useTreasuryMetadata(id);
-  const state = useTreasuryState(id);
-  return useMemo(() => {
-    const labels = meta.data?.memberLabels ?? {};
-    const allow = new Map(state.data?.policy.allowlist.map((a) => [a.address, a.label]));
-    return (address: string): string =>
-      labels[address] ??
-      allow.get(address) ??
-      (isDemo ? personaByAddress(address)?.name : undefined) ??
-      shortAddress(address);
-  }, [meta.data, state.data]);
+export function useLedgerNow(id: string, tickMs = 15_000): number {
+  const { data: view, dataUpdatedAt } = useTreasury(id);
+  const [wall, setWall] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setWall(Date.now()), tickMs);
+    return () => window.clearInterval(timer);
+  }, [tickMs]);
+  return view ? Number(view.ledgerTime) * 1000 + Math.max(0, wall - dataUpdatedAt) : wall;
 }
 
-/** A clock that re-renders periodically, for expiry countdowns. */
-export function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [intervalMs]);
-  return now;
+export interface ProposalItem extends ProposalView {
+  id: bigint;
+  status: ProposalStatus;
+  /** What it does, according to the contract. */
+  does: string;
+  /** What the proposer wrote. Its hash matches the one on chain. */
+  text?: ProposalText;
+}
+
+/** Proposals with where each one stands and its description. */
+export function useProposals(id: string, tickMs?: number) {
+  const treasury = useTreasury(id);
+  const proposals = useQuery({
+    queryKey: qk.proposals(id),
+    queryFn: () => getBackend().gateway.getProposals(id),
+    refetchInterval: CHAIN_POLL_MS,
+  });
+  const texts = useQuery({
+    queryKey: qk.texts(id),
+    queryFn: () => getBackend().records.getTexts(id),
+    staleTime: 30_000,
+  });
+  const names = useNames(id);
+  const now = useLedgerNow(id, tickMs);
+  const view = treasury.data;
+
+  const items = useMemo<ProposalItem[] | undefined>(() => {
+    if (!view || !proposals.data) return undefined;
+    const context: Context = { view, names };
+    return proposals.data.map((p) => ({
+      ...p,
+      id: p.proposal.id,
+      status: proposalStatus(view, p, names, now),
+      does: actionTitle(p.proposal.action, context),
+      text: p.proposal.metadataHash ? texts.data?.[p.proposal.metadataHash] : undefined,
+    }));
+  }, [view, proposals.data, texts.data, names, now]);
+
+  return {
+    items,
+    view,
+    names,
+    now,
+    error: treasury.error ?? proposals.error,
+    refetch: () => Promise.all([treasury.refetch(), proposals.refetch()]),
+  };
+}
+
+/** Reload everything about a treasury, for example after a transaction. */
+export function useRefreshTreasury() {
+  const queryClient = useQueryClient();
+  return async (id?: string) => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: id ? qk.treasury(id) : ["treasury"] }),
+      queryClient.invalidateQueries({ queryKey: qk.account }),
+    ]);
+  };
 }

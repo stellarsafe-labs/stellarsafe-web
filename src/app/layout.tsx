@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     template: "%s · StellarSafe",
   },
   description:
-    "Open-source treasury and policy engine for Stellar organizations. Approval thresholds, recipient allowlists, monthly budgets and expiring approvals — enforced by Soroban smart contracts.",
+    "Open-source treasury for organizations on Stellar. Approvals, budgets, approved recipients and waiting periods are enforced by a smart contract.",
   applicationName: "StellarSafe",
   keywords: ["Stellar", "Soroban", "treasury", "multisig", "USDC", "policy engine", "DAO"],
   openGraph: {

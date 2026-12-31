@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Inbox, Landmark, Plus, UserPlus, Wallet } from "lucide-react";
+import { CirclePause, Plus, Landmark, Search, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,8 +9,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { PageHeader } from "@/components/shared/page-header";
 import { QueryError } from "@/components/shared/query-error";
 import { RoleBadges } from "@/components/shared/role-badges";
-import { formatAmount } from "@/lib/domain/amount";
 import { useMyTreasuries } from "@/lib/query/hooks";
+import { shortAddress } from "@/lib/stellar/address";
+import { money, plural } from "@/lib/treasury/describe";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
 export function TreasuriesView() {
@@ -21,12 +22,12 @@ export function TreasuriesView() {
     <>
       <Button asChild variant="outline">
         <Link href="/treasuries/join">
-          <UserPlus aria-hidden /> Join existing
+          <Search aria-hidden /> Open by address
         </Link>
       </Button>
       <Button asChild>
         <Link href="/treasuries/new">
-          <Plus aria-hidden /> Create treasury
+          <Plus aria-hidden /> Create a treasury
         </Link>
       </Button>
     </>
@@ -42,7 +43,7 @@ export function TreasuriesView() {
             <Wallet />
           </EmptyMedia>
           <EmptyTitle>Connect a wallet to see your treasuries</EmptyTitle>
-          <EmptyDescription>Membership is read from each treasury contract using your wallet address.</EmptyDescription>
+          <EmptyDescription>Your wallet address shows which treasuries you belong to.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button onClick={() => setConnectDialogOpen(true)}>Connect wallet</Button>
@@ -53,11 +54,7 @@ export function TreasuriesView() {
 
   return (
     <>
-      <PageHeader
-        title="Your treasuries"
-        description="Treasuries where your connected wallet holds a membership."
-        actions={actions}
-      />
+      <PageHeader title="Your treasuries" description="Treasuries you are a member of." actions={actions} />
       {list.error ? (
         <QueryError error={list.error} retry={() => list.refetch()} />
       ) : !list.data ? (
@@ -74,44 +71,55 @@ export function TreasuriesView() {
             </EmptyMedia>
             <EmptyTitle>No treasuries yet</EmptyTitle>
             <EmptyDescription>
-              Deploy a new treasury with your team&apos;s rules, or ask an admin of an existing one to add your address.
+              Create one, or open one you belong to by its address. It will show up here from then on.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent className="flex-row justify-center">{actions}</EmptyContent>
+          <EmptyContent className="flex-row flex-wrap justify-center">{actions}</EmptyContent>
         </Empty>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {list.data.map((t) => (
-            <li key={t.id}>
-              <Card className="focus-within:ring-ring relative h-full transition-shadow focus-within:ring-2 hover:shadow-md">
-                <CardHeader>
-                  <CardTitle>
-                    <Link href={`/t/${t.id}`} className="outline-none after:absolute after:inset-0">
-                      {t.name}
-                    </Link>
-                  </CardTitle>
-                  <p className="text-muted-foreground font-mono text-xs">
-                    {t.id.slice(0, 8)}…{t.id.slice(-6)}
-                  </p>
-                </CardHeader>
-                <CardContent>
-                  <p className="tabular text-2xl font-semibold tracking-tight">
-                    {formatAmount(t.balance)}{" "}
-                    <span className="text-muted-foreground text-sm font-normal">{t.managedAssetCode}</span>
-                  </p>
-                  <p className="text-muted-foreground text-xs">{t.memberCount} members</p>
-                </CardContent>
-                <CardFooter className="justify-between gap-2">
-                  <RoleBadges roles={t.roles} />
-                  {t.pendingCount > 0 && (
-                    <span className="text-info inline-flex items-center gap-1 text-xs">
-                      <Inbox className="size-3.5" aria-hidden /> {t.pendingCount} open
-                    </span>
-                  )}
-                </CardFooter>
-              </Card>
-            </li>
-          ))}
+          {list.data.map(({ id, name, view }) => {
+            const me = view?.members.find((m) => m.address === address);
+            const [asset] = view?.assets ?? [];
+            return (
+              <li key={id}>
+                <Card className="focus-within:ring-ring relative h-full transition-shadow focus-within:ring-2 hover:shadow-md">
+                  <CardHeader>
+                    <CardTitle>
+                      <Link href={`/t/${id}`} className="outline-none after:absolute after:inset-0">
+                        {name ?? "Unnamed treasury"}
+                      </Link>
+                    </CardTitle>
+                    <p className="text-muted-foreground font-mono text-xs">{shortAddress(id, 8)}</p>
+                  </CardHeader>
+                  <CardContent>
+                    {!view ? (
+                      <p className="text-muted-foreground text-sm">Couldn&apos;t read it right now.</p>
+                    ) : (
+                      <>
+                        <p className="tabular text-2xl font-semibold tracking-tight">
+                          {asset?.balance === undefined ? "—" : money(view, asset.token, asset.balance)}
+                        </p>
+                        <p className="text-muted-foreground text-xs">{plural(view.members.length, "member")}</p>
+                      </>
+                    )}
+                  </CardContent>
+                  <CardFooter className="justify-between gap-2">
+                    {me ? (
+                      <RoleBadges roles={me.roles} />
+                    ) : (
+                      view && <span className="text-muted-foreground text-xs">No longer a member</span>
+                    )}
+                    {view?.config.paused && (
+                      <span className="text-warning inline-flex items-center gap-1 text-xs">
+                        <CirclePause className="size-3.5" aria-hidden /> Paused
+                      </span>
+                    )}
+                  </CardFooter>
+                </Card>
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

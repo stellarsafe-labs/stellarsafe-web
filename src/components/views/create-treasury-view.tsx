@@ -1,160 +1,188 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, ArrowRight, Rocket, TriangleAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { PageHeader } from "@/components/shared/page-header";
-import { PolicyEditor } from "@/components/features/policy-editor";
-import { formToPolicy, policyFormSchema, type PolicyFormValues } from "@/components/features/policy-form";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, CircleAlert, Wallet } from "lucide-react";
+import { toast } from "sonner";
 import {
-  DEFAULT_POLICY,
-  STEPS,
-  setupSchema,
-  type SetupValues,
-} from "@/components/features/create-treasury/setup-schema";
-import { StepNav } from "@/components/features/create-treasury/step-nav";
-import { DetailsStep } from "@/components/features/create-treasury/details-step";
-import { MembersStep } from "@/components/features/create-treasury/members-step";
+  BudgetsStep,
+  MembersStep,
+  PaymentsStep,
+  RecipientsStep,
+  RulesStep,
+} from "@/components/features/create-treasury/steps";
 import { ReviewStep } from "@/components/features/create-treasury/review-step";
+import { STEPS, firstProblem, startSetup, toInit } from "@/components/features/create-treasury/setup";
+import { StepNav } from "@/components/features/create-treasury/step-nav";
+import { PageHeader } from "@/components/shared/page-header";
 import { useTx } from "@/components/tx/tx-provider";
-import { getDataSource } from "@/lib/data";
-import { validatePolicy } from "@/lib/domain/policy";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
 import { isDemo } from "@/lib/config";
 import { network } from "@/lib/stellar/network";
+import { getBackend } from "@/lib/treasury/backend";
+import { plural } from "@/lib/treasury/describe";
+import { setAddressLabel, setDepartmentLabel, useNames } from "@/lib/treasury/labels";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
 export function CreateTreasuryView() {
+  const { address, status, setConnectDialogOpen } = useWallet();
+  if (status === "restoring") return <Skeleton className="h-96" />;
+  if (address) return <Wizard me={address} />;
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Wallet />
+        </EmptyMedia>
+        <EmptyTitle>Connect a wallet to create a treasury</EmptyTitle>
+        <EmptyDescription>
+          It pays the network fee. It gets no special rights: those come from the roles you give each member.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={() => setConnectDialogOpen(true)}>Connect wallet</Button>
+      </EmptyContent>
+    </Empty>
+  );
+}
+
+function Wizard({ me }: { me: string }) {
   const router = useRouter();
   const run = useTx();
-  const { address, setConnectDialogOpen } = useWallet();
+  const { ensureApiSession } = useWallet();
+  const names = useNames("");
+  const [setup, setSetup] = useState(() => startSetup(me));
   const [step, setStep] = useState(0);
-  const [reviewError, setReviewError] = useState<string | null>(null);
+  /** Don't complain about a step before the user is done with it. */
+  const [tried, setTried] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
 
-  const setup = useForm<SetupValues>({
-    resolver: zodResolver(setupSchema),
-    defaultValues: { name: "", description: "", members: [] },
-    mode: "onTouched",
-  });
-  const policy = useForm<PolicyFormValues>({
-    resolver: zodResolver(policyFormSchema),
-    defaultValues: DEFAULT_POLICY,
-    mode: "onBlur",
-  });
-  const sv = useWatch({ control: setup.control }) as SetupValues;
-  const pv = useWatch({ control: policy.control }) as PolicyFormValues;
+  const problem = firstProblem(setup, step);
+  const review = step === STEPS.length - 1;
+  const set = (change: Partial<typeof setup>) => setSetup((s) => ({ ...s, ...change }));
 
-  // Seed the deploying wallet as the first admin.
+  const shownStep = useRef(step);
   useEffect(() => {
-    if (address && setup.getValues("members").length === 0) {
-      setup.setValue("members", [{ address, label: "You", roles: ["admin", "approver"] }]);
-    }
-  }, [address, setup]);
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    // Start reading at the top of the new step.
+    heading.current?.focus();
+  }, [step]);
 
-  if (!address) {
-    return (
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyTitle>Connect the wallet that will deploy the treasury</EmptyTitle>
-          <EmptyDescription>The deploying wallet becomes the first admin and pays the network fee.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={() => setConnectDialogOpen(true)}>Connect wallet</Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
-
-  const next = async () => {
-    setReviewError(null);
-    if (step === 0 && !(await setup.trigger(["name", "description"]))) return;
-    if (step === 1 && !(await setup.trigger("members"))) return;
-    if (step === 2) {
-      if (!(await policy.trigger())) return;
-      const draftMembers = setup.getValues("members").map((m) => ({ address: m.address, roles: m.roles, addedAt: 0 }));
-      const errors = validatePolicy(formToPolicy(policy.getValues()), draftMembers);
-      if (errors.length) {
-        setReviewError(errors.join(" "));
-        return;
-      }
-    }
-    setStep((s) => Math.min(s + 1, STEPS.length - 1));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  const go = (to: number) => {
+    setTried(false);
+    setStep(to);
   };
 
-  const deploy = () => {
-    const s = setup.getValues();
-    const p = formToPolicy(policy.getValues());
-    run({
-      title: "Deploy treasury",
+  const create = () => {
+    const { gateway, records } = getBackend();
+    const info = { name: setup.name.trim(), description: setup.description.trim() || undefined };
+    run<string>({
+      title: "Create this treasury",
       description: isDemo
-        ? "Deploys a simulated treasury contract on the demo network."
-        : `Deploys a new treasury contract on ${network.label} via the StellarSafe factory. You pay the network fee.`,
-      summary: (
-        <p className="text-sm">
-          <strong>{s.name}</strong> with {plural(s.members.length, "member")},{" "}
-          {plural(p.approvalTiers.length, "approval tier")} and {plural(p.departments.length, "budget")}.
-        </p>
+        ? "Creates it in your browser only."
+        : `Puts a new treasury contract on Stellar ${network.label}. You pay the network fee.`,
+      summary: (id) => (
+        <div className="space-y-2 text-sm">
+          <p>
+            <strong className="font-medium">{info.name}</strong>, with {plural(setup.members.length, "member")} and{" "}
+            {plural(setup.budgets.length, "budget")}. From then on, only members together can change it.
+          </p>
+          <p className="text-muted-foreground">
+            Its address: <span className="font-mono text-xs break-all">{id}</span>
+          </p>
+        </div>
       ),
-      confirmLabel: "Sign & deploy",
-      successMessage: "Treasury deployed",
-      action: (ctx) =>
-        getDataSource().createTreasury(
-          {
-            name: s.name,
-            description: s.description || undefined,
-            members: s.members.map((m) => ({ address: m.address, roles: m.roles, label: m.label || undefined })),
-            policy: p,
-          },
-          ctx,
-        ),
-      onSuccess: (res) => router.push(`/t/${res.value}`),
+      confirmLabel: "Sign and create",
+      successMessage: "Treasury created",
+      prepare: async (source) => {
+        await ensureApiSession();
+        return gateway.deploy(source, toInit(setup));
+      },
+      onSuccess: ({ result: id }) => {
+        for (const p of [...setup.members, ...setup.recipients]) {
+          if (p.name.trim()) setAddressLabel(p.address.trim(), p.name);
+        }
+        setup.budgets.forEach((b, i) => b.name.trim() && setDepartmentLabel(id, i + 1, b.name));
+        // The treasury exists either way. Its name can be set again in Settings.
+        records
+          .saveInfo(id, info)
+          .catch(() => toast.error("The treasury was created, but its name wasn't saved. Try again in Settings."))
+          .finally(() => router.push(`/t/${id}`));
+      },
     });
   };
 
-  const approverCount = sv.members.filter((m) => m.roles.includes("approver")).length;
+  const next = () => {
+    if (problem) {
+      setTried(true);
+      return;
+    }
+    if (review) create();
+    else go(step + 1);
+  };
 
+  const props = { setup, set };
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Create a treasury"
-        description="Set the rules once. The contract enforces them on every payment from then on."
+        description="You set the first rules. The contract then checks them on every payment, and only members together can change them."
       />
       <StepNav steps={STEPS} current={step} />
-
-      {step === 0 && <DetailsStep form={setup} />}
-      {step === 1 && <MembersStep form={setup} deployer={address} />}
-      {step === 2 && <PolicyEditor form={policy} assetCode="USDC" approverCount={approverCount} />}
-      {step === 3 && <ReviewStep setup={sv} policy={pv} />}
-
-      {reviewError && (
-        <Alert variant="destructive" className="mt-6">
-          <TriangleAlert aria-hidden />
-          <AlertTitle>Fix the policy before continuing</AlertTitle>
-          <AlertDescription>{reviewError}</AlertDescription>
-        </Alert>
-      )}
-
-      <div className="mt-8 flex justify-between">
-        <Button variant="outline" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0}>
-          <ArrowLeft aria-hidden /> Back
-        </Button>
-        {step < STEPS.length - 1 ? (
-          <Button onClick={next}>
-            Continue <ArrowRight aria-hidden />
-          </Button>
-        ) : (
-          <Button onClick={deploy}>
-            <Rocket aria-hidden /> Deploy treasury
-          </Button>
+      <form
+        className="space-y-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          next();
+        }}
+      >
+        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
+          {STEPS[step]}
+        </h2>
+        {step === 0 && (
+          <MembersStep
+            {...props}
+            me={me}
+            nameHint={
+              getBackend().records.shared
+                ? "Members see this name. It is not stored in the contract."
+                : "Only you see this name, in this browser. It is not stored in the contract."
+            }
+          />
         )}
-      </div>
+        {step === 1 && <PaymentsStep {...props} />}
+        {step === 2 && <BudgetsStep {...props} />}
+        {step === 3 && <RecipientsStep {...props} />}
+        {step === 4 && <RulesStep {...props} />}
+        {review && !problem && <ReviewStep setup={setup} names={names} me={me} onEdit={go} />}
+
+        <div role="alert">
+          {problem && (tried || review) && (
+            <p className="border-destructive/40 text-destructive flex items-start gap-2 rounded-lg border p-3 text-sm">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>{problem.step === step ? problem.text : `${STEPS[problem.step]}: ${problem.text}`}</span>
+            </p>
+          )}
+        </div>
+
+        <div className="flex justify-between gap-2">
+          <Button type="button" variant="outline" onClick={() => go(step - 1)} disabled={step === 0}>
+            <ArrowLeft aria-hidden /> Back
+          </Button>
+          {review && problem ? (
+            <Button type="button" onClick={() => go(problem.step)}>
+              Go to {STEPS[problem.step].toLowerCase()}
+            </Button>
+          ) : (
+            <Button type="submit">
+              {review ? "Create treasury" : "Continue"} {!review && <ArrowRight aria-hidden />}
+            </Button>
+          )}
+        </div>
+      </form>
     </div>
   );
 }

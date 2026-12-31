@@ -9,12 +9,11 @@ const schema = z.object({
   network: z.enum(["testnet", "mainnet", "futurenet"]).default("testnet"),
   rpcUrl: z.url().optional(),
   horizonUrl: z.url().optional(),
+  /** Optional in live mode: adds shared names, descriptions, full history and notifications. */
   apiUrl: z.url().optional(),
-  /** Factory contract that deploys new treasury instances (live mode). */
-  factoryContractId: z
-    .string()
-    .regex(/^C[A-Z2-7]{55}$/, "must be a contract address (C...)")
-    .optional(),
+  /** On a public site: where the demo and the live build are, so that they can link to each other. */
+  demoUrl: z.url().optional(),
+  liveUrl: z.url().optional(),
   siteUrl: z.url().default("http://localhost:3000"),
   /** Optional endpoint that receives client error reports (JSON via sendBeacon). */
   errorReportUrl: z.url().optional(),
@@ -31,7 +30,8 @@ const parsed = schema.safeParse({
   rpcUrl: empty(process.env.NEXT_PUBLIC_SOROBAN_RPC_URL),
   horizonUrl: empty(process.env.NEXT_PUBLIC_HORIZON_URL),
   apiUrl: empty(process.env.NEXT_PUBLIC_API_URL),
-  factoryContractId: empty(process.env.NEXT_PUBLIC_FACTORY_CONTRACT_ID),
+  demoUrl: empty(process.env.NEXT_PUBLIC_DEMO_URL),
+  liveUrl: empty(process.env.NEXT_PUBLIC_LIVE_URL),
   siteUrl: empty(process.env.NEXT_PUBLIC_SITE_URL),
   errorReportUrl: empty(process.env.NEXT_PUBLIC_ERROR_REPORT_URL),
   release: empty(process.env.NEXT_PUBLIC_RELEASE),
@@ -48,12 +48,6 @@ if (cfg.network === "mainnet" && !cfg.allowMainnet) {
   throw new Error(
     "Refusing to start against mainnet. StellarSafe contracts have not been audited. " +
       "Set NEXT_PUBLIC_ALLOW_MAINNET=true only after an independent security review.",
-  );
-}
-
-if (cfg.dataSource === "live" && (!cfg.rpcUrl || !cfg.apiUrl)) {
-  throw new Error(
-    "NEXT_PUBLIC_SOROBAN_RPC_URL and NEXT_PUBLIC_API_URL are required when NEXT_PUBLIC_DATA_SOURCE=live.",
   );
 }
 

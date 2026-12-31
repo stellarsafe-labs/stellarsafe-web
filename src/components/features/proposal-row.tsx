@@ -1,29 +1,24 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { StatusBadge, statusLabel } from "@/components/shared/status-badge";
-import { formatAmount } from "@/lib/domain/amount";
-import type { ProposalEvaluation } from "@/lib/domain/policy";
-import type { Asset, OnChainProposal } from "@/lib/domain/types";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { fmtRelative } from "@/lib/format";
+import type { ProposalItem } from "@/lib/query/hooks";
+import type { Names } from "@/lib/treasury/labels";
 
-export function ProposalRow({
-  treasuryId,
-  proposal,
-  evaluation,
-  title,
-  asset,
-  label,
-  now,
-}: {
+interface Props {
   treasuryId: string;
-  proposal: OnChainProposal;
-  evaluation: ProposalEvaluation;
-  title?: string;
-  asset: Asset;
-  label: (a: string) => string;
+  item: ProposalItem;
+  names: Names;
   now: number;
-}) {
-  const open = evaluation.status === "pending" || evaluation.status === "ready" || evaluation.status === "blocked";
+  /** Waiting for the connected wallet. */
+  needsYou?: boolean;
+}
+
+export function ProposalRow({ treasuryId, item, names, now, needsYou }: Props) {
+  const { proposal, status, does, text } = item;
+  const when = status.open
+    ? `closes ${fmtRelative(Number(proposal.expiresAt) * 1000, now)}`
+    : fmtRelative(Number(proposal.closedAt ?? proposal.expiresAt) * 1000, now);
   return (
     <Link
       href={`/t/${treasuryId}/proposals/${proposal.id}`}
@@ -31,33 +26,34 @@ export function ProposalRow({
     >
       <div className="min-w-0 flex-1 space-y-1">
         <p className="flex items-center gap-2">
-          <span className="text-muted-foreground font-mono text-xs">#{proposal.id}</span>
-          <span className="truncate font-medium">{title ?? `Payment proposal #${proposal.id}`}</span>
+          <span className="truncate font-medium">{text?.title ?? does}</span>
+          {needsYou && (
+            <span className="bg-primary text-primary-foreground shrink-0 rounded-full px-2 py-0.5 text-xs font-medium">
+              Needs you
+            </span>
+          )}
         </p>
+        {/* The title is whatever the proposer typed, so always show what the contract says it does. */}
+        {text && <p className="truncate text-sm">{does}</p>}
         <p className="text-muted-foreground truncate text-xs">
-          To {label(proposal.recipient)} · by {label(proposal.proposer)} ·{" "}
-          {open && proposal.expiresAt > now
-            ? `expires ${fmtRelative(proposal.expiresAt)}`
-            : fmtRelative(proposal.createdAt)}
+          #{proposal.id.toString()} · by {names.address(proposal.proposer)} · {when}
         </p>
+        <span className="sm:hidden">
+          <StatusBadge stage={status.stage} />
+        </span>
       </div>
       <div className="hidden flex-col items-end gap-1 sm:flex">
-        <StatusBadge status={evaluation.status} />
-        {open && (
+        <StatusBadge stage={status.stage} />
+        {status.stage === "approving" && status.required !== undefined && (
           <span className="text-muted-foreground tabular text-xs">
-            {evaluation.validApprovers.length}/{evaluation.required} approvals
+            {status.approvals} of {status.required} approvals
           </span>
         )}
       </div>
-      <div className="shrink-0 text-right sm:w-28">
-        <p className="tabular font-semibold">{formatAmount(proposal.amount, { decimals: asset.decimals })}</p>
-        <p className="text-muted-foreground text-xs">{asset.code}</p>
-      </div>
       <ChevronRight
-        className="text-muted-foreground size-4 transition-transform group-hover:translate-x-0.5"
+        className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
         aria-hidden
       />
-      <span className="sr-only sm:hidden">Status: {statusLabel(evaluation.status)}</span>
     </Link>
   );
 }

@@ -1,85 +1,151 @@
 import { TriangleAlert } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { RoleBadges } from "@/components/shared/role-badges";
-import { formToPolicy, type PolicyFormValues } from "@/components/features/policy-form";
-import { formatAmount } from "@/lib/domain/amount";
-import { shortAddress } from "@/lib/stellar/address";
-import { isDemo } from "@/lib/config";
-import { fmtTtl } from "@/lib/format";
-import type { SetupValues } from "./setup-schema";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { duration, money, per, plural, rolesText, tierLines, tokenSymbol } from "@/lib/treasury/describe";
+import type { Names } from "@/lib/treasury/labels";
+import { memberWarnings, soloWarnings } from "@/lib/treasury/warnings";
+import { STEPS, type Setup, preview, setupNames } from "./setup";
 
-export function ReviewStep({ setup, policy }: { setup: SetupValues; policy: PolicyFormValues }) {
+function Section({
+  title,
+  rows,
+  onEdit,
+}: {
+  title: (typeof STEPS)[number];
+  rows: [label: React.ReactNode, value: string][];
+  onEdit: (step: number) => void;
+}) {
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{setup.name}</CardTitle>
-          {setup.description && <CardDescription>{setup.description}</CardDescription>}
-        </CardHeader>
-        <CardContent className="space-y-6 text-sm">
-          <section>
-            <h3 className="mb-2 font-medium">Members</h3>
-            <ul className="divide-y rounded-lg border">
-              {setup.members.map((m) => (
-                <li key={m.address} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block truncate">{m.label || "—"}</span>
-                    <span className="text-muted-foreground font-mono text-xs">{shortAddress(m.address, 6)}</span>
-                  </span>
-                  <RoleBadges roles={m.roles} />
-                </li>
+    <Card className="gap-2">
+      <CardHeader>
+        <CardTitle className="text-base">
+          <h3>{title}</h3>
+        </CardTitle>
+        <CardAction>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Edit ${title.toLowerCase()}`}
+            onClick={() => onEdit(STEPS.indexOf(title))}
+          >
+            Edit
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <dl className="divide-y text-sm">
+          {rows.map(([label, value], i) => (
+            <div key={i} className="flex flex-wrap justify-between gap-x-4 py-2">
+              <dt className="text-muted-foreground min-w-0">{label}</dt>
+              <dd className="font-medium">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A name never replaces the address: this is the last chance to notice a wrong one. */
+const person = (names: Names, address: string) => (
+  <>
+    {names.known(address) && <span className="text-foreground block">{names.known(address)}</span>}
+    <span className="font-mono text-xs break-all">{address}</span>
+  </>
+);
+
+/** Only for a setup without problems. */
+export function ReviewStep({
+  setup,
+  names: saved,
+  me,
+  onEdit,
+}: {
+  setup: Setup;
+  names: Names;
+  me: string;
+  onEdit: (step: number) => void;
+}) {
+  const view = preview(setup);
+  const names = setupNames(setup, saved);
+  const { config } = view;
+  const noBudget = view.assets.filter((a) => !view.budgets.some((b) => b.token === a.token));
+  const warnings = [
+    ...(view.members.some((m) => m.address === me)
+      ? []
+      : ["You are not a member, so you can create this treasury but not use it."]),
+    ...soloWarnings(view, names),
+    ...memberWarnings(view),
+    ...noBudget.map((a) => `Nothing can be paid in ${tokenSymbol(view, a.token)} until members add a budget for it.`),
+    ...(config.allowlistEnabled && view.recipients.length === 0
+      ? ["Nobody can be paid until members approve a first recipient."]
+      : []),
+  ];
+  return (
+    <>
+      {warnings.length > 0 && (
+        <div className="border-warning/40 bg-warning/10 flex items-start gap-2 rounded-lg border p-3 text-sm">
+          <TriangleAlert className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />
+          <div>
+            <p className="font-medium">Good to know before you create it</p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
               ))}
             </ul>
-          </section>
-          <section className="grid gap-6 sm:grid-cols-2">
-            <div>
-              <h3 className="mb-2 font-medium">Approval thresholds</h3>
-              <ul className="text-muted-foreground space-y-1">
-                {formToPolicy(policy).approvalTiers.map((t) => (
-                  <li key={t.minAmount.toString()}>
-                    {t.minAmount === 0n ? "Any amount" : `≥ ${formatAmount(t.minAmount)} USDC`}: {t.requiredApprovals}{" "}
-                    approval{t.requiredApprovals === 1 ? "" : "s"}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3 className="mb-2 font-medium">Budgets (monthly)</h3>
-              <ul className="text-muted-foreground space-y-1">
-                {policy.departments.map((d) => (
-                  <li key={d.id}>
-                    {d.name}: {d.monthlyLimit} USDC
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3 className="mb-2 font-medium">Allowlist</h3>
-              <p className="text-muted-foreground">
-                {policy.allowlistEnabled ? `${policy.allowlist.length} recipients` : "Disabled"}
-              </p>
-            </div>
-            <div>
-              <h3 className="mb-2 font-medium">Approval window</h3>
-              <p className="text-muted-foreground">
-                {fmtTtl(Math.round(policy.approvalTtlDays * 86_400))} · self-approval{" "}
-                {policy.allowSelfApproval ? "allowed" : "forbidden"}
-              </p>
-            </div>
-          </section>
-        </CardContent>
-      </Card>
-      {!isDemo && (
-        <Alert>
-          <TriangleAlert aria-hidden />
-          <AlertTitle>Testnet only until audited</AlertTitle>
-          <AlertDescription>
-            StellarSafe contracts have not completed an independent security review. Don&apos;t deposit funds you
-            can&apos;t afford to lose.
-          </AlertDescription>
-        </Alert>
+          </div>
+        </div>
       )}
-    </div>
+      <Section
+        title="Members"
+        onEdit={onEdit}
+        rows={[
+          ["Name of the treasury", setup.name.trim()],
+          ...view.members.map((m): [React.ReactNode, string] => [person(names, m.address), rolesText(m.roles)]),
+        ]}
+      />
+      <Section
+        title="Payments"
+        onEdit={onEdit}
+        rows={view.assets.flatMap((a) => [
+          ...tierLines(view, a.token, a.policy),
+          ["Largest payment allowed", money(view, a.token, a.policy.maxAmount)] as [string, string],
+        ])}
+      />
+      <Section
+        title="Budgets"
+        onEdit={onEdit}
+        rows={
+          view.budgets.length
+            ? view.budgets.map((b) => [
+                names.department(b.department),
+                `${money(view, b.token, b.limit)} ${per(b.period)}`,
+              ])
+            : [["None", ""]]
+        }
+      />
+      <Section
+        title="Recipients"
+        onEdit={onEdit}
+        rows={[
+          ["Who can be paid", config.allowlistEnabled ? "Only approved recipients" : "Any address"],
+          ...view.recipients.map((r): [React.ReactNode, string] => [person(names, r), ""]),
+        ]}
+      />
+      <Section
+        title="Rule changes"
+        onEdit={onEdit}
+        rows={[
+          ["Approvals needed", plural(config.governanceThreshold, "approval")],
+          ["Waiting period", config.governanceDelay ? duration(config.governanceDelay) : "None"],
+          ["Longest a proposal can stay open", duration(config.maxProposalTtl)],
+        ]}
+      />
+      <p className="text-muted-foreground text-sm">
+        A waiting period for large payments, or a rule that someone who didn&apos;t approve must carry them out, can be
+        added afterwards on the Rules page.
+      </p>
+    </>
   );
 }

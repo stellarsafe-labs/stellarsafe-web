@@ -8,9 +8,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { TxProvider } from "@/components/tx/tx-provider";
 import { ConnectWalletDialog } from "@/components/app/connect-wallet-dialog";
 import { WalletProvider } from "@/lib/wallet/wallet-provider";
-import { ContractError } from "@/lib/domain/types";
-import { getDemoSource } from "@/lib/data";
-import { STORAGE_KEY } from "@/lib/data/demo/db";
+import { ContractError } from "@stellarsafe/sdk";
+import { TreasuryNotFoundError } from "@/lib/contract/gateway";
+import { DEMO_STORAGE_KEY } from "@/lib/demo/store";
+import { getBackend } from "@/lib/treasury/backend";
 import { isDemo } from "@/lib/config";
 
 function makeQueryClient() {
@@ -19,8 +20,9 @@ function makeQueryClient() {
       queries: {
         staleTime: 5_000,
         refetchOnWindowFocus: true,
-        // Contract errors (e.g. treasury not found) are deterministic; don't retry them.
-        retry: (count, error) => !(error instanceof ContractError) && count < 2,
+        // Asking again gives the same answer, so don't retry these.
+        retry: (count, error) =>
+          !(error instanceof ContractError || error instanceof TreasuryNotFoundError) && count < 2,
       },
     },
   });
@@ -32,8 +34,8 @@ function DemoTabSync() {
   useEffect(() => {
     if (!isDemo) return;
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== STORAGE_KEY) return;
-      getDemoSource()?.refresh();
+      if (e.key !== DEMO_STORAGE_KEY) return;
+      getBackend().demo?.reload();
       void queryClient.invalidateQueries();
     };
     window.addEventListener("storage", onStorage);

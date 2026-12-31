@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtPeriod, fmtTtl, toCsv } from "../format";
+import { fmtRelative, toCsv } from "../format";
 
 describe("toCsv", () => {
   it("escapes quotes, commas and newlines", () => {
@@ -14,11 +14,10 @@ describe("toCsv", () => {
   });
 });
 
-describe("formatting", () => {
-  it("formats durations and periods", () => {
-    expect(fmtTtl(86_400)).toBe("1 day");
-    expect(fmtTtl(7 * 86_400)).toBe("7 days");
-    expect(fmtTtl(7200)).toBe("2 hours");
-    expect(fmtPeriod("2026-10")).toBe("October 2026");
+describe("fmtRelative", () => {
+  const now = Date.UTC(2026, 11, 30, 12);
+  it("is relative to the given time, not to this device's clock", () => {
+    expect(fmtRelative(now + 2 * 86_400_000, now)).toBe("in 2 days");
+    expect(fmtRelative(now - 3 * 3_600_000, now)).toBe("3 hours ago");
   });
 });

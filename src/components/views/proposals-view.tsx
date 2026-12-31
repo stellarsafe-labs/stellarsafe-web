@@ -12,9 +12,10 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { PageHeader } from "@/components/shared/page-header";
 import { QueryError } from "@/components/shared/query-error";
 import { ProposalRow } from "@/components/features/proposal-row";
-import { approvalBlocker, can } from "@/lib/domain/policy";
-import { useAddressLabel, useMe, useTreasuryId } from "@/lib/query/hooks";
-import { useEvaluatedProposals } from "@/lib/query/use-evaluated-proposals";
+import { hasRole } from "@stellarsafe/sdk";
+import { useMe, useProposals, useTreasuryId } from "@/lib/query/hooks";
+import { actionAddress } from "@/lib/treasury/describe";
+import { needsYou } from "@/lib/treasury/permissions";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
 type Filter = "mine" | "open" | "closed" | "all";
@@ -23,45 +24,40 @@ export function ProposalsView() {
   const id = useTreasuryId();
   const { address } = useWallet();
   const me = useMe(id);
-  const label = useAddressLabel(id);
-  const { items, state, now, error, refetch } = useEvaluatedProposals(id);
+  const { items, view, names, now, error, refetch } = useProposals(id);
   const [filter, setFilter] = useState<Filter>("open");
   const [query, setQuery] = useState("");
 
   const groups = useMemo(() => {
     const all = items ?? [];
-    const open = all.filter((i) => ["pending", "ready", "blocked"].includes(i.evaluation.status));
-    const mine = state
-      ? open.filter(
-          (i) =>
-            approvalBlocker(state, i.proposal, address ?? undefined, now) === null ||
-            (i.evaluation.status === "ready" && can(me, "execute")),
-        )
-      : [];
-    const closed = all.filter((i) => !open.includes(i));
-    return { mine, open, closed, all };
-  }, [items, state, address, me, now]);
+    const open = all.filter((i) => i.status.open);
+    return {
+      mine: view ? open.filter((i) => needsYou(i, view, address)) : [],
+      open,
+      closed: all.filter((i) => !i.status.open),
+      all,
+    };
+  }, [items, view, address]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = groups[filter];
     if (!q) return list;
-    return list.filter(
-      (i) =>
-        String(i.proposal.id) === q.replace("#", "") ||
-        i.meta?.title.toLowerCase().includes(q) ||
-        label(i.proposal.recipient).toLowerCase().includes(q) ||
-        i.proposal.recipient.toLowerCase().includes(q),
+    return list.filter((i) =>
+      [`#${i.id}`, i.does, i.text?.title, i.text?.description, actionAddress(i.proposal.action)].some((v) =>
+        v?.toLowerCase().includes(q),
+      ),
     );
-  }, [groups, filter, query, label]);
+  }, [groups, filter, query]);
 
   return (
     <>
       <PageHeader
-        title="Approvals"
-        description="Every payment starts as a proposal. It executes only once the contract confirms enough valid approvals and every policy rule passes."
+        title="Proposals"
+        description="Every payment and every rule change starts here. Nothing happens until enough members approve it."
         actions={
-          can(me, "propose") && (
+          me &&
+          hasRole(me.roles, "Proposer") && (
             <Button asChild>
               <Link href={`/t/${id}/proposals/new`}>
                 <FilePlus2 aria-hidden /> New payment
@@ -94,7 +90,7 @@ export function ProposalsView() {
               </InputGroupAddon>
               <InputGroupInput
                 type="search"
-                placeholder="Search title, recipient or #id"
+                placeholder="Search title, name or #number"
                 aria-label="Search proposals"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -103,7 +99,7 @@ export function ProposalsView() {
           </div>
 
           <Card className="gap-0 py-0">
-            {!items || !state ? (
+            {!items || !view ? (
               <div className="space-y-3 p-4">
                 {Array.from({ length: 4 }).map((_, i) => (
                   <Skeleton key={i} className="h-12" />
@@ -120,23 +116,21 @@ export function ProposalsView() {
                   </EmptyTitle>
                   <EmptyDescription>
                     {filter === "mine" && !address
-                      ? "Connect a member wallet to see proposals you can approve or execute."
-                      : "Proposals appear here as soon as they're recorded on-chain."}
+                      ? "Connect your wallet to see what is waiting for you."
+                      : "New proposals show up here for every member."}
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : (
               <ul className="divide-y" aria-label="Proposals">
                 {visible.map((i) => (
-                  <li key={i.proposal.id}>
+                  <li key={i.id.toString()}>
                     <ProposalRow
                       treasuryId={id}
-                      proposal={i.proposal}
-                      evaluation={i.evaluation}
-                      title={i.meta?.title}
-                      asset={state.managedAsset}
-                      label={label}
+                      item={i}
+                      names={names}
                       now={now}
+                      needsYou={needsYou(i, view, address)}
                     />
                   </li>
                 ))}

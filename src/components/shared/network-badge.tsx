@@ -6,7 +6,7 @@ export function NetworkBadge({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-xs font-medium",
+        "inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap",
         network.name === "mainnet" && !isDemo ? "border-destructive/30 text-destructive" : "text-muted-foreground",
         className,
       )}
@@ -18,7 +18,7 @@ export function NetworkBadge({ className }: { className?: string }) {
         )}
         aria-hidden
       />
-      {isDemo ? "Demo network" : network.label}
+      {isDemo ? "Demo" : network.label}
     </span>
   );
 }

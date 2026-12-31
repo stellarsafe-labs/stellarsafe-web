@@ -6,21 +6,26 @@ async function connectAs(page: Page, name: RegExp) {
   await page.waitForURL("**/treasuries");
 }
 
-async function switchPersona(page: Page, name: string) {
+async function actAs(page: Page, name: string) {
   await page.getByRole("button", { name: /Wallet menu/ }).click();
-  await page.getByRole("menuitem", { name: /Switch persona/ }).hover();
+  await page.getByRole("menuitem", { name: /Act as someone else/ }).hover();
   await page.getByRole("menuitem", { name: new RegExp(name) }).click();
   await expect(page.getByRole("button", { name: new RegExp(`connected as ${name}`) })).toBeVisible();
 }
 
-async function signInDialog(page: Page, confirm: RegExp) {
+/** Read what the dialog says, sign, and wait until the demo network confirms it. */
+async function sign(page: Page, confirm: string, says: RegExp) {
   const dialog = page.getByRole("dialog");
+  await expect(page.getByRole("button", { name: confirm })).toBeEnabled();
+  // The form that led here may still be fading out.
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog).toContainText(says);
   await dialog.getByRole("button", { name: confirm }).click();
   await expect(dialog.getByText(/Confirmed in ledger/)).toBeVisible({ timeout: 15_000 });
   await dialog.getByRole("button", { name: "Done" }).click();
 }
 
-test("propose → two approvals → execute, enforced end to end", async ({ page }) => {
+test("propose, approve twice, pay: enforced from start to finish", async ({ page }) => {
   await connectAs(page, /Chloé Martin/);
   await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
   await page.getByRole("link", { name: "New payment" }).first().click();
@@ -32,41 +37,126 @@ test("propose → two approvals → execute, enforced end to end", async ({ page
   await page.getByRole("combobox", { name: "Budget" }).click();
   await page.getByRole("option", { name: /Marketing/ }).click();
 
-  // Policy preview reflects the 500+ tier.
-  await expect(page.getByText(/approvals required/)).toBeVisible();
-  await page.getByRole("button", { name: /Review & submit/ }).click();
-  await signInDialog(page, /Sign & submit/);
+  // 500 or more needs two approvals.
+  await expect(page.getByText("2 approvals", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Review" }).click();
+  await sign(page, "Sign and propose", /Pay 600 USDC to Pixelcraft Studio/);
   await page.waitForURL(/\/proposals\/\d+$/);
   const url = page.url();
 
-  // Proposer cannot approve their own payment.
+  // Chloé is not an approver.
+  await expect(page.getByText("0 of 2 approvals")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
-  await switchPersona(page, "Ben Lindqvist");
+  await actAs(page, "Ben Lindqvist");
   await page.goto(url);
   await page.getByRole("button", { name: "Approve" }).click();
-  await signInDialog(page, /Sign approval/);
-  await expect(page.getByText("1 of 2 required", { exact: true })).toBeVisible();
+  await sign(page, "Sign approval", /approval 1 of 2/);
+  await expect(page.getByText("1 of 2 approvals")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay now" })).toHaveCount(0);
 
-  await switchPersona(page, "Dev Raman");
+  await actAs(page, "Dev Raman");
   await page.goto(url);
   await page.getByRole("button", { name: "Approve" }).click();
-  await signInDialog(page, /Sign approval/);
+  await sign(page, "Sign approval", /last approval needed/);
 
-  await expect(page.getByText("Ready to execute").first()).toBeVisible();
-  await page.getByRole("button", { name: "Execute payment" }).click();
-  await signInDialog(page, /Sign & send/);
-  await expect(page.getByText("Executed").first()).toBeVisible();
+  await page.getByRole("button", { name: "Pay now" }).click();
+  await sign(page, "Sign and pay", /can't be undone/);
+  await expect(page.getByText(/^Paid on/)).toBeVisible();
 
-  await page.getByRole("link", { name: "Audit log" }).click();
-  await expect(page.getByText(/executed #\d+: 600 USDC to Pixelcraft Studio/).first()).toBeVisible();
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByText("Paid 600 USDC to Pixelcraft Studio").first()).toBeVisible();
 });
 
-test("viewer persona is read-only", async ({ page }) => {
+test("a waiting period ends, and only then can the payment go out", async ({ page }) => {
+  await connectAs(page, /Ada Okafor/);
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.getByRole("link", { name: "Proposals", exact: false }).first().click();
+  await page.getByRole("link", { name: /Winter hackathon prizes/ }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay now" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip a day" }).click();
+  await expect(page.getByRole("button", { name: "Pay now" })).toBeVisible();
+});
+
+test("adding a member takes a proposal, two approvals and a day", async ({ page }) => {
+  await connectAs(page, /Chloé Martin/);
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.getByRole("link", { name: "Members" }).click();
+  await page.getByRole("button", { name: "Change Chloé Martin's roles" }).click();
+  await page.getByRole("checkbox", { name: "Approver" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Needs 2 approvals, then waits 1 day.");
+  await page.getByRole("button", { name: "Review" }).click();
+  await sign(page, "Sign and propose", /waiting period of 1 day/);
+  await page.waitForURL(/\/proposals\/\d+$/);
+  const url = page.url();
+
+  for (const [name, says] of [
+    ["Ben Lindqvist", /approval 1 of 2/],
+    ["Ada Okafor", /A waiting period of 1 day starts/],
+  ] as const) {
+    await actAs(page, name);
+    await page.goto(url);
+    await page.getByRole("button", { name: "Approve" }).click();
+    await sign(page, "Sign approval", says);
+  }
+  await expect(page.getByRole("timer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply change" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip a day" }).click();
+  await page.getByRole("button", { name: "Apply change" }).click();
+  await sign(page, "Sign and apply", /rules change as soon as this is confirmed/);
+  await page.getByRole("link", { name: "Members" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Chloé Martin" })).toContainText("Approver");
+});
+
+test("a guardian can veto, and a guest can only look", async ({ page }) => {
   await connectAs(page, /Eve Tanaka/);
   await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
-  await expect(page.getByText(/view-only access/)).toBeVisible();
-  await expect(page.getByRole("link", { name: /^New payment$/ }).filter({ hasText: "New payment" })).toHaveCount(1); // sidebar link only
-  await page.goto(page.url() + "/proposals/new");
-  await expect(page.getByText(/can't propose payments/)).toBeVisible();
+  await page.waitForURL(/\/t\/C/);
+  const treasury = page.url();
+  await page.getByRole("link", { name: /Extra servers for load testing/ }).click();
+  await page.getByRole("button", { name: "Veto" }).click();
+  await sign(page, "Sign and veto", /Pay 1,240 USDC to Nimbus Cloud/);
+  await expect(page.getByText(/^Cancelled on/)).toBeVisible();
+
+  await actAs(page, "Guest");
+  await page.goto(treasury);
+  await expect(page.getByText(/You're not a member of this treasury/)).toBeVisible();
+  await page.goto(`${treasury}/proposals/new`);
+  await expect(page.getByText(/can't propose payments here/)).toBeVisible();
+});
+
+test("a guardian pauses payments, and members resume them together", async ({ page }) => {
+  await connectAs(page, /Eve Tanaka/);
+  await page.getByRole("link", { name: "Nebula Labs Treasury" }).click();
+  await page.waitForURL(/\/t\/C/);
+  const treasury = page.url();
+  await page.getByRole("button", { name: "Pause payments" }).click();
+  await sign(page, "Sign and pause", /not even an approved one/);
+  await expect(page.getByText(/Eve Tanaka paused them/)).toBeVisible();
+
+  await actAs(page, "Dev Raman");
+  await page.goto(treasury);
+  await page.getByRole("link", { name: /Brand refresh, final milestone/ }).click();
+  await page.waitForURL(/\/proposals\/\d+$/);
+  const payment = page.url();
+  await expect(page.getByText("Can't go ahead now.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay now" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Propose to resume" }).click();
+  await page.getByRole("button", { name: "Review" }).click();
+  await sign(page, "Sign and propose", /Resume payments/);
+  await page.waitForURL((url) => url.href !== payment && /\/proposals\/\d+$/.test(url.pathname));
+  await page.getByRole("button", { name: "Approve" }).click();
+  await sign(page, "Sign approval", /approval 1 of 2/);
+  await actAs(page, "Ada Okafor");
+  await page.getByRole("link", { name: "See the proposal to resume" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await sign(page, "Sign approval", /waiting period of 1 day/);
+  await page.getByRole("button", { name: "Skip a day" }).click();
+  await page.getByRole("button", { name: "Apply change" }).click();
+  await sign(page, "Sign and apply", /Resume payments/);
+  await expect(page.getByText("Payments are paused.")).toHaveCount(0);
+  await page.goto(payment);
+  await expect(page.getByRole("button", { name: /Pay now|Approve/ }).first()).toBeVisible();
 });

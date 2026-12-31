@@ -1,6 +1,12 @@
 import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
-import type { PolicyCheck } from "@/lib/domain/policy";
 import { cn } from "@/lib/utils";
+
+export interface PolicyCheck {
+  id: string;
+  label: string;
+  detail: string;
+  status: "pass" | "fail" | "waiting";
+}
 
 const ICON = {
   pass: { icon: CircleCheck, className: "text-success", sr: "Passes" },

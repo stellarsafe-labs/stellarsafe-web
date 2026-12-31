@@ -1,149 +1,221 @@
 "use client";
 
-import Link from "next/link";
-import { Pencil } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { PageHeader } from "@/components/shared/page-header";
-import { ChainBadge } from "@/components/shared/chain-badge";
-import { Address } from "@/components/shared/address";
+import { hasRole } from "@stellarsafe/sdk";
+import { Tag } from "lucide-react";
 import { BudgetMeters } from "@/components/features/budget-meters";
-import { can } from "@/lib/domain/policy";
-import { formatAmount } from "@/lib/domain/amount";
-import { fmtDateTime, fmtPeriod, fmtTtl } from "@/lib/format";
-import { useMe, useTreasuryId, useTreasuryState } from "@/lib/query/hooks";
+import { PendingChanges } from "@/components/features/change/pending-changes";
+import {
+  AddBudget,
+  AddRecipient,
+  AddToken,
+  ChangeAllowlist,
+  ChangeBudget,
+  ChangeIndependentExecutor,
+  ChangeOpenTime,
+  ChangePaymentRules,
+  ChangePaymentWait,
+  ChangeRuleWait,
+  ChangeThreshold,
+  RemoveBudget,
+  RemovePaymentRules,
+  RemoveRecipient,
+} from "@/components/features/change/rule-changes";
+import { LabelDialog } from "@/components/features/label-dialog";
+import { Address } from "@/components/shared/address";
+import { ChainBadge } from "@/components/shared/chain-badge";
+import { PageHeader } from "@/components/shared/page-header";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useMe, useTreasury, useTreasuryId } from "@/lib/query/hooks";
+import { duration, money, plural, tierLines, tokenSymbol } from "@/lib/treasury/describe";
+import { setAddressLabel, setDepartmentLabel, useNames } from "@/lib/treasury/labels";
+
+function Rows({ rows }: { rows: [label: string, value: string, change?: React.ReactNode][] }) {
+  return (
+    <dl className="divide-y text-sm">
+      {rows.map(([label, value, change]) => (
+        <div key={label} className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 py-1">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="flex items-center gap-1 font-medium">
+            {value}
+            {change}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function PolicyView() {
   const id = useTreasuryId();
+  const { data: view } = useTreasury(id);
+  const names = useNames(id);
   const me = useMe(id);
-  const { data: state } = useTreasuryState(id);
-  if (!state) return <Skeleton className="h-96" />;
-  const { policy, managedAsset: asset } = state;
-  const fmt = (u: bigint) => `${formatAmount(u, { decimals: asset.decimals })} ${asset.code}`;
-  const tiers = [...policy.approvalTiers].sort((a, b) => (a.minAmount < b.minAmount ? -1 : 1));
+  if (!view) return <Skeleton className="h-96" />;
+  const { config } = view;
+  const props = { view, names };
+  /** Only offer changes to people who can propose them. */
+  const change = (control: React.ReactNode) => (me && hasRole(me.roles, "Proposer") ? control : undefined);
 
   return (
     <>
       <PageHeader
-        title="Spending policy"
-        description="These rules are stored in the treasury contract and checked on every payment. Neither the StellarSafe API nor this interface can bypass them."
-        actions={
-          can(me, "manage_policy") && (
-            <Button asChild>
-              <Link href={`/t/${id}/policies/edit`}>
-                <Pencil aria-hidden /> Edit policy
-              </Link>
-            </Button>
-          )
-        }
+        title="Rules and budgets"
+        description="The contract checks these on every payment. Changing one takes a proposal that members approve."
+        actions={change(<AddToken {...props} />)}
       >
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <ChainBadge ledger={state.ledger} readAt={state.readAt} />
-          <Badge variant="outline">Version {policy.version}</Badge>
-          <span className="text-muted-foreground text-xs">Last changed {fmtDateTime(policy.updatedAt)}</span>
+        <div className="pt-1">
+          <ChainBadge ledger={view.ledger} />
         </div>
       </PageHeader>
 
+      <PendingChanges treasuryId={id} />
+
       <div className="grid gap-6 lg:grid-cols-2">
+        {view.assets.map((a) => (
+          <Card key={a.token}>
+            <CardHeader>
+              <CardTitle>Payments in {tokenSymbol(view, a.token)}</CardTitle>
+              <CardDescription>How many members must approve, by size.</CardDescription>
+              {change(
+                <CardAction>
+                  <ChangePaymentRules asset={a} {...props} />
+                  <RemovePaymentRules asset={a} {...props} />
+                </CardAction>,
+              )}
+            </CardHeader>
+            <CardContent>
+              <Rows
+                rows={[
+                  ...tierLines(view, a.token, a.policy),
+                  ["Largest payment allowed", money(view, a.token, a.policy.maxAmount)],
+                  [
+                    "Waiting period",
+                    a.timelock
+                      ? `${duration(a.timelock.delay)}, from ${money(view, a.token, a.timelock.delayFrom)}`
+                      : "None",
+                    change(<ChangePaymentWait asset={a} {...props} />),
+                  ],
+                ]}
+              />
+            </CardContent>
+          </Card>
+        ))}
+
         <Card>
           <CardHeader>
-            <CardTitle>Approval thresholds</CardTitle>
-            <CardDescription>Approvals required, by payment size.</CardDescription>
+            <CardTitle>Changing the rules</CardTitle>
+            <CardDescription>This covers members, budgets and everything on this page.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ol className="relative space-y-4 border-l pl-5">
-              {tiers.map((t, i) => (
-                <li key={t.minAmount.toString()} className="relative">
-                  <span
-                    className="border-background bg-primary absolute top-1.5 -left-[25px] size-2.5 rounded-full border-2"
-                    aria-hidden
-                  />
-                  <p className="text-muted-foreground text-sm">
-                    {t.minAmount === 0n
-                      ? tiers[i + 1]
-                        ? `Under ${fmt(tiers[i + 1].minAmount)}`
-                        : "Any amount"
-                      : tiers[i + 1]
-                        ? `${fmt(t.minAmount)} – ${fmt(tiers[i + 1].minAmount)}`
-                        : `${fmt(t.minAmount)} and above`}
-                  </p>
-                  <p className="font-medium">
-                    {t.requiredApprovals} approval{t.requiredApprovals === 1 ? "" : "s"}
-                  </p>
-                </li>
+            <Rows
+              rows={[
+                [
+                  "Approvals needed",
+                  plural(config.governanceThreshold, "approval"),
+                  change(<ChangeThreshold {...props} />),
+                ],
+                [
+                  "Waiting period",
+                  config.governanceDelay === 0n ? "None" : duration(config.governanceDelay),
+                  change(<ChangeRuleWait {...props} />),
+                ],
+                [
+                  "Longest a proposal can stay open",
+                  duration(config.maxProposalTtl),
+                  change(<ChangeOpenTime {...props} />),
+                ],
+                [
+                  "Approvers can carry out what they approved",
+                  view.independentExecutor ? "No, someone else must" : "Yes",
+                  change(<ChangeIndependentExecutor {...props} />),
+                ],
+                ["Rules changed", plural(config.version, "time")],
+              ]}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Budgets</CardTitle>
+            <CardDescription>Every payment comes out of one of these.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <BudgetMeters
+              view={view}
+              names={names}
+              actions={(b) =>
+                change(
+                  <>
+                    <ChangeBudget budget={b} {...props} />
+                    <RemoveBudget budget={b} {...props} />
+                  </>,
+                )
+              }
+            />
+            <div className="flex flex-wrap gap-2">
+              {view.assets.length > 0 && change(<AddBudget {...props} />)}
+              {[...new Set(view.budgets.map((b) => b.department))].map((n) => (
+                <LabelDialog
+                  key={n}
+                  subject={`Department ${n}`}
+                  initial={names.department(n)}
+                  onSave={(name) => setDepartmentLabel(id, n, name)}
+                >
+                  <Button variant="outline" size="xs">
+                    <Tag aria-hidden /> Rename {names.department(n)}
+                  </Button>
+                </LabelDialog>
               ))}
-            </ol>
+            </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Approval rules</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-4 text-sm">
-              <div>
-                <dt className="text-muted-foreground">Approval window</dt>
-                <dd className="font-medium">{fmtTtl(policy.approvalTtlSeconds)} from proposal creation</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Self-approval</dt>
-                <dd className="font-medium">
-                  {policy.allowSelfApproval ? "Allowed" : "Forbidden — proposers can't approve their own payments"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">On policy change</dt>
-                <dd className="font-medium">Approvals on pending proposals are invalidated</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Removed members</dt>
-                <dd className="font-medium">Their approvals stop counting immediately</dd>
-              </div>
-            </dl>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Department budgets</CardTitle>
-            <CardDescription>{fmtPeriod(state.periodKey)} · calendar months in UTC, tracked on-chain</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <BudgetMeters state={state} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Recipient allowlist</CardTitle>
+            <CardTitle>Who can be paid</CardTitle>
             <CardDescription>
-              {policy.allowlistEnabled
-                ? `Payments may only go to these ${policy.allowlist.length} addresses.`
-                : "Disabled — payments may go to any address."}
+              {config.allowlistEnabled
+                ? "Payments can only go to approved recipients."
+                : "Payments can go to any address."}
             </CardDescription>
+            {change(
+              <CardAction>
+                <ChangeAllowlist {...props} />
+              </CardAction>,
+            )}
           </CardHeader>
-          {policy.allowlistEnabled && (
-            <CardContent className="px-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-6">Recipient</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {policy.allowlist.map((a) => (
-                    <TableRow key={a.address}>
-                      <TableCell className="pl-6">
-                        <Address address={a.address} label={a.label} avatar />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+          {config.allowlistEnabled && (
+            <CardContent className="space-y-3">
+              <ul className="space-y-3">
+                {view.recipients.map((r) => (
+                  <li key={r} className="flex items-center justify-between gap-2">
+                    <Address address={r} label={names.known(r)} avatar />
+                    <span className="flex items-center">
+                      <LabelDialog
+                        subject={r}
+                        initial={names.known(r) ?? ""}
+                        onSave={(name) => setAddressLabel(r, name)}
+                      >
+                        <Button variant="ghost" size="icon-sm" aria-label={`Name ${names.address(r)}`}>
+                          <Tag />
+                        </Button>
+                      </LabelDialog>
+                      {change(<RemoveRecipient recipient={r} {...props} />)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {change(<AddRecipient {...props} />)}
+              {view.recipients.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}
+              {!view.listsComplete && (
+                <p className="text-muted-foreground text-xs">
+                  The contract can&apos;t list its recipients. These are the ones its proposals mention, so there may be
+                  more.
+                </p>
+              )}
             </CardContent>
           )}
         </Card>

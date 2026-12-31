@@ -1,76 +1,122 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { show, signDialog, startDemo } from "@/components/__tests__/harness";
+import { session } from "@/components/__tests__/session";
+import { PEOPLE, USDC } from "@/lib/demo/people";
 import { CreateTreasuryView } from "../create-treasury-view";
-import { A } from "@/lib/domain/__tests__/fixtures";
-import type { TxRequest } from "@/components/tx/tx-provider";
+import { OverviewView } from "../overview-view";
 
-const run = vi.hoisted(() => vi.fn());
-const wallet = vi.hoisted(() => ({ address: null as string | null, setConnectDialogOpen: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/components/tx/tx-provider", () => ({ useTx: () => run }));
-vi.mock("@/lib/wallet/wallet-provider", () => ({ useWallet: () => wallet }));
+vi.mock("@/lib/wallet/wallet-provider", async () => (await import("@/components/__tests__/session")).walletModule);
+vi.mock("next/navigation", async () => (await import("@/components/__tests__/session")).navigationModule);
 
+const { ben, guest } = PEOPLE;
 afterEach(cleanup);
+const click = async (name: string | RegExp) => userEvent.setup().click(await screen.findByRole("button", { name }));
+/** Pastes: typing long addresses key by key is slow. */
+async function type(label: string, text: string, i = 0) {
+  const user = userEvent.setup();
+  await user.click(screen.getAllByLabelText(label)[i]);
+  await user.paste(text);
+}
+const step = (name: string) => screen.findByRole("heading", { level: 2, name });
 
-describe("CreateTreasuryView", () => {
-  it("asks for a wallet before anything else", async () => {
-    wallet.address = null;
-    render(<CreateTreasuryView />);
-    await userEvent.click(screen.getByRole("button", { name: "Connect wallet" }));
-    expect(wallet.setConnectDialogOpen).toHaveBeenCalledWith(true);
+/** Fill in every step and stop at the review. */
+async function fillIn() {
+  await type("Name", "St Mary's Church");
+  await click("Add member");
+  await type("Wallet address", ben.address, 1);
+  await type("Name (optional)", "Benno", 1);
+  await userEvent.setup().click(screen.getAllByRole("checkbox", { name: "Approver" })[1]);
+  await click("Continue");
+  await step("Payments");
+  await click("USDC");
+  await type("Largest payment allowed", "500");
+  await click("Continue");
+  await step("Budgets");
+  await click("Add a budget");
+  await type("Name", "Building");
+  await type("Amount", "1000");
+  await click("Continue");
+  await step("Recipients");
+  await click("Continue");
+  await step("Rule changes");
+  await click("Continue");
+  await step("Review");
+}
+
+describe("creating a treasury", () => {
+  it("asks for a wallet first", async () => {
+    startDemo();
+    show(<CreateTreasuryView />);
+    await click("Connect wallet");
+    expect(session.setConnectDialogOpen).toHaveBeenCalledWith(true);
   });
 
-  it("validates each step and deploys what was reviewed", async () => {
-    window.scrollTo = vi.fn();
-    wallet.address = A.admin;
-    const user = userEvent.setup();
-    render(<CreateTreasuryView />);
-    const next = () => user.click(screen.getByRole("button", { name: /Continue/ }));
+  it("creates what was reviewed, and keeps the names", async () => {
+    const { gateway, records } = startDemo({ as: guest });
+    show(<CreateTreasuryView />);
+    await fillIn();
+    expect(screen.getByText("Building")).toBeInTheDocument();
+    expect(screen.getByText(ben.address)).toBeInTheDocument();
+    expect(screen.getByText("Nobody can be paid until members approve a first recipient.")).toBeInTheDocument();
+    await click("Create treasury");
+    expect(await signDialog("Sign and create")).toContain("St Mary's Church, with 2 members and 1 budget");
 
-    // Step 1: name is required.
-    await next();
-    expect(await screen.findByText("Name is too short")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Name"), "Acme Treasury");
-    await next();
+    await waitFor(() => expect(session.push).toHaveBeenCalled());
+    const id = (session.push.mock.calls[0][0] as string).replace("/t/", "");
+    const view = await gateway.getTreasury(id);
+    expect(view.members).toEqual([
+      { address: guest.address, roles: 7 },
+      { address: ben.address, roles: 2 },
+    ]);
+    expect(view.assets[0]).toMatchObject({
+      token: USDC,
+      policy: { maxAmount: 500_0000000n, tiers: [{ minAmount: 0n, approvals: 2 }] },
+    });
+    expect(view.budgets[0]).toMatchObject({ department: 1, limit: 1000_0000000n });
+    expect(view.config).toMatchObject({ governanceThreshold: 2, governanceDelay: 86_400n, allowlistEnabled: true });
+    expect(await records.getInfo(id)).toMatchObject({ name: "St Mary's Church" });
+    const labels = JSON.parse(window.localStorage.getItem("stellarsafe:labels")!);
+    expect(labels).toEqual({ addresses: { [ben.address]: "Benno" }, departments: { [id]: { 1: "Building" } } });
 
-    // Step 2: the deploying wallet is pre-filled as admin; a bad extra member blocks progress.
-    expect(screen.getByDisplayValue(A.admin)).toHaveAttribute("readonly");
-    await user.click(screen.getByRole("button", { name: "Add member" }));
-    await user.type(screen.getAllByLabelText("Address")[1], "not-an-address");
-    await next();
-    expect(await screen.findByText("Invalid Stellar address")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Remove member 2" }));
-    await next();
-
-    // Step 3: default policy needs 2 approvers for large payments, but only one member approves.
-    await next();
-    expect(await screen.findByText("Fix the policy before continuing")).toBeInTheDocument();
-    expect(run).not.toHaveBeenCalled();
+    // Its first page doesn't show an empty chart.
+    cleanup();
+    session.params = { treasuryId: id };
+    show(<OverviewView />);
+    expect(await screen.findByText("No payments in the last 6 months.")).toBeInTheDocument();
   });
 
-  it("deploys once the policy fits the members", async () => {
-    window.scrollTo = vi.fn();
-    wallet.address = A.admin;
-    const user = userEvent.setup();
-    render(<CreateTreasuryView />);
-    const next = () => user.click(screen.getByRole("button", { name: /Continue/ }));
+  it("explains what is missing only after trying to continue", async () => {
+    startDemo({ as: guest });
+    show(<CreateTreasuryView />);
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+    await click("Continue");
+    expect(screen.getByRole("alert")).toHaveTextContent("Give the treasury a name.");
+    await type("Name", "Club");
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+  });
 
-    await user.type(screen.getByLabelText("Name"), "Acme Treasury");
-    await next();
-    await user.click(screen.getByRole("button", { name: "Add member" }));
-    await user.type(screen.getAllByLabelText("Address")[1], A.approver1);
-    await next();
-    await next();
-    expect(await screen.findByText("Approval thresholds")).toBeInTheDocument();
-    expect(screen.getByText("Acme Treasury")).toBeInTheDocument();
+  it("catches a change in an earlier step that breaks a later one", async () => {
+    startDemo({ as: guest });
+    show(<CreateTreasuryView />);
+    await fillIn();
+    await click("Edit members");
+    await click("Remove Member 2");
+    await click("Continue");
+    // Payments still ask for 2 approvals, but only 1 approver is left.
+    await click("Continue");
+    expect(screen.getByRole("alert")).toHaveTextContent("There would be 1 approver");
+  });
 
-    await user.click(screen.getByRole("button", { name: /Deploy treasury/ }));
-    expect(run).toHaveBeenCalledOnce();
-    const req = run.mock.calls[0][0] as TxRequest<string>;
-    expect(req.title).toBe("Deploy treasury");
-    render(<>{req.summary}</>);
-    expect(screen.getByText(/2 members, 2 approval tiers and 2 budgets/)).toBeInTheDocument();
+  it("still opens the treasury when its name can't be saved", async () => {
+    startDemo({ as: guest, records: { saveInfo: () => Promise.reject(new Error("offline")) } });
+    show(<CreateTreasuryView />);
+    await fillIn();
+    await click("Create treasury");
+    await signDialog("Sign and create");
+    await waitFor(() => expect(session.push).toHaveBeenCalledWith(expect.stringMatching(/^\/t\/C/)));
+    expect(within(document.body).queryByText("Not done")).not.toBeInTheDocument();
   });
 });

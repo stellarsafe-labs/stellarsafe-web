@@ -11,41 +11,56 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueryError } from "@/components/shared/query-error";
-import { ACTIVITY_META, describeActivity } from "@/components/features/activity-describe";
-import type { ActivityType } from "@/lib/domain/types";
+import { IncompleteHistory } from "@/components/shared/incomplete-history";
+import { HISTORY_META, describeEvent, eventActor } from "@/components/features/history-describe";
 import { isDemo } from "@/lib/config";
 import { explorer } from "@/lib/stellar/network";
 import { downloadFile, fmtIso, toCsv } from "@/lib/format";
-import { useActivity, useAddressLabel, useTreasuryId, useTreasuryState } from "@/lib/query/hooks";
+import { useHistory, useTreasury, useTreasuryId } from "@/lib/query/hooks";
+import { useNames } from "@/lib/treasury/labels";
+import type { HistoryEvent } from "@/lib/treasury/records";
 import { cn } from "@/lib/utils";
 
-const CATEGORIES: Record<string, { label: string; types: ActivityType[] }> = {
-  all: { label: "All events", types: [] },
-  payments: { label: "Payments", types: ["proposal_created", "proposal_executed", "proposal_cancelled", "deposit"] },
-  approvals: { label: "Approvals", types: ["proposal_approved", "approval_revoked"] },
-  governance: {
-    label: "Governance",
-    types: ["treasury_initialized", "member_added", "member_removed", "member_roles_changed", "policy_updated"],
+const CATEGORIES: Record<string, { label: string; types: HistoryEvent["type"][] }> = {
+  all: { label: "Everything", types: [] },
+  payments: { label: "Payments and deposits", types: ["payment_executed", "deposited", "paused"] },
+  proposals: {
+    label: "Proposals and approvals",
+    types: [
+      "proposal_created",
+      "proposal_approved",
+      "approval_revoked",
+      "proposal_ready",
+      "proposal_executed",
+      "proposal_cancelled",
+      "proposal_pruned",
+    ],
   },
+  rules: { label: "Rule changes", types: ["treasury_initialized", "config_updated", "storage_migrated"] },
 };
 
 export function ActivityView() {
   const id = useTreasuryId();
-  const activity = useActivity(id);
-  const { data: state } = useTreasuryState(id);
-  const label = useAddressLabel(id);
+  const history = useHistory(id);
+  const { data: view } = useTreasury(id);
+  const names = useNames(id);
+  const entries = history.data?.entries;
   const [category, setCategory] = useState("all");
   const [actor, setActor] = useState("all");
   const [limit, setLimit] = useState(50);
 
-  const actors = useMemo(() => [...new Set((activity.data ?? []).map((e) => e.actor))], [activity.data]);
+  const actors = useMemo(
+    () => [...new Set((entries ?? []).map((e) => eventActor(e.event)).filter((a) => a !== undefined))],
+    [entries],
+  );
 
   const filtered = useMemo(() => {
-    const types = CATEGORIES[category].types;
-    return (activity.data ?? []).filter(
-      (e) => (types.length === 0 || types.includes(e.type)) && (actor === "all" || e.actor === actor),
+    const { types } = CATEGORIES[category];
+    return (entries ?? []).filter(
+      ({ event }) =>
+        (types.length === 0 || types.includes(event.type)) && (actor === "all" || eventActor(event) === actor),
     );
-  }, [activity.data, category, actor]);
+  }, [entries, category, actor]);
 
   const grouped = useMemo(() => {
     const out: { day: string; items: typeof filtered }[] = [];
@@ -59,17 +74,17 @@ export function ActivityView() {
   }, [filtered, limit]);
 
   const exportCsv = () => {
-    if (!state) return;
+    if (!view) return;
     downloadFile(
-      `stellarsafe-audit-log-${id.slice(0, 8)}.csv`,
+      `stellarsafe-history-${id.slice(0, 8)}.csv`,
       toCsv(
-        filtered.map((e) => ({
+        filtered.map(({ event, ...e }) => ({
           timestamp_utc: fmtIso(e.at),
-          event: e.type,
-          actor: e.actor,
-          actor_label: label(e.actor),
-          proposal_id: e.proposalId,
-          description: describeActivity(e, label, state.managedAsset),
+          event: event.type,
+          actor: eventActor(event),
+          actor_name: names.known(eventActor(event) ?? ""),
+          proposal_id: "proposalId" in event.data ? event.data.proposalId.toString() : undefined,
+          description: describeEvent(event, { view, names }),
           ledger: e.ledger,
           tx_hash: e.txHash,
         })),
@@ -80,10 +95,10 @@ export function ActivityView() {
   return (
     <>
       <PageHeader
-        title="Audit log"
-        description="Indexed from the treasury contract's events. Every entry references the ledger and transaction that produced it, so it can be verified independently."
+        title="History"
+        description="Everything that happened in this treasury, as recorded by its contract."
         actions={
-          <Button variant="outline" onClick={exportCsv} disabled={!state || filtered.length === 0}>
+          <Button variant="outline" onClick={exportCsv} disabled={!view || filtered.length === 0}>
             <Download aria-hidden /> Export CSV
           </Button>
         }
@@ -92,7 +107,7 @@ export function ActivityView() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <ListFilter className="text-muted-foreground size-4" aria-hidden />
         <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className="w-44" aria-label="Event type">
+          <SelectTrigger className="w-56" aria-label="Type">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -104,14 +119,14 @@ export function ActivityView() {
           </SelectContent>
         </Select>
         <Select value={actor} onValueChange={setActor}>
-          <SelectTrigger className="w-56" aria-label="Actor">
+          <SelectTrigger className="w-56" aria-label="Member">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Anyone</SelectItem>
             {actors.map((a) => (
               <SelectItem key={a} value={a}>
-                {label(a)}
+                {names.address(a)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -121,9 +136,11 @@ export function ActivityView() {
         </span>
       </div>
 
-      {activity.error ? (
-        <QueryError error={activity.error} retry={() => activity.refetch()} />
-      ) : !activity.data || !state ? (
+      {history.data && !history.data.complete && <IncompleteHistory />}
+
+      {history.error ? (
+        <QueryError error={history.error} retry={() => history.refetch()} />
+      ) : !entries || !view ? (
         <Skeleton className="h-96" />
       ) : filtered.length === 0 ? (
         <Empty className="border py-14">
@@ -144,7 +161,7 @@ export function ActivityView() {
                 <CardContent className="px-0">
                   <ol className="divide-y">
                     {g.items.map((e) => {
-                      const m = ACTIVITY_META[e.type];
+                      const m = HISTORY_META[e.event.type];
                       return (
                         <li key={e.id} className="flex gap-3 px-4 py-3">
                           <span
@@ -158,12 +175,12 @@ export function ActivityView() {
                           <div className="min-w-0 flex-1">
                             <p className="text-sm">
                               <span className="sr-only">{m.label}: </span>
-                              {describeActivity(e, label, state.managedAsset)}
-                              {e.proposalId && (
+                              {describeEvent(e.event, { view, names })}
+                              {"proposalId" in e.event.data && (
                                 <>
                                   {" "}
                                   <Link
-                                    href={`/t/${id}/proposals/${e.proposalId}`}
+                                    href={`/t/${id}/proposals/${e.event.data.proposalId}`}
                                     className="text-primary underline underline-offset-4"
                                   >
                                     View
@@ -173,8 +190,8 @@ export function ActivityView() {
                             </p>
                             <p className="text-muted-foreground mt-0.5 flex flex-wrap gap-x-3 text-xs">
                               <time dateTime={fmtIso(e.at)}>{format(e.at, "HH:mm:ss")}</time>
-                              <span>Ledger {e.ledger.toLocaleString()}</span>
-                              {isDemo ? (
+                              {e.ledger !== undefined && <span>Ledger {e.ledger.toLocaleString()}</span>}
+                              {!e.txHash ? null : isDemo ? (
                                 <span className="font-mono">{e.txHash.slice(0, 12)}…</span>
                               ) : (
                                 <a

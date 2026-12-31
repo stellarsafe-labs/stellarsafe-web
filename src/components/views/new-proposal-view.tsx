@@ -1,118 +1,54 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { type Resolver, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { hasRole } from "@stellarsafe/sdk";
 import { ArrowLeft, Info, ShieldAlert } from "lucide-react";
+import { PaymentPreview } from "@/components/features/new-proposal/payment-preview";
+import { ProposalFormCard } from "@/components/features/new-proposal/proposal-form-card";
+import { type PaymentValues, openDays, paymentSchema } from "@/components/features/new-proposal/schema";
+import { defaultDays, usePropose } from "@/components/features/use-propose";
+import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { PageHeader } from "@/components/shared/page-header";
-import { ProposalFormCard } from "@/components/features/new-proposal/proposal-form-card";
-import { PolicyPreviewCard } from "@/components/features/new-proposal/policy-preview-card";
-import { proposalSchema, type ProposalFormValues } from "@/components/features/new-proposal/schema";
-import { TxSummary } from "@/components/tx/tx-summary";
-import { useTx } from "@/components/tx/tx-provider";
-import { getDataSource } from "@/lib/data";
-import { can, previewDraft } from "@/lib/domain/policy";
-import { formatAmount, tryParseAmount } from "@/lib/domain/amount";
-import { shortAddress } from "@/lib/stellar/address";
-import { fmtTtl } from "@/lib/format";
-import { useMe, useTreasuryId, useTreasuryState } from "@/lib/query/hooks";
+import type { TreasuryView } from "@/lib/contract/gateway";
+import { tryParseAmount } from "@/lib/domain/amount";
+import { useMe, useTreasury, useTreasuryId } from "@/lib/query/hooks";
+import { isStellarAddress } from "@/lib/stellar/address";
+import { getBackend } from "@/lib/treasury/backend";
+import { waitingPeriod } from "@/lib/treasury/describe";
+import { useNames } from "@/lib/treasury/labels";
 import { useWallet } from "@/lib/wallet/wallet-provider";
 
 export function NewProposalView() {
   const id = useTreasuryId();
-  const router = useRouter();
-  const run = useTx();
+  const { data: view } = useTreasury(id);
   const { address, setConnectDialogOpen } = useWallet();
   const me = useMe(id);
-  const { data: state } = useTreasuryState(id);
-
-  const form = useForm<ProposalFormValues>({
-    resolver: zodResolver(proposalSchema),
-    defaultValues: { title: "", description: "", recipient: "", amount: "", departmentId: "" },
-    mode: "onTouched",
-  });
-  const values = useWatch({ control: form.control });
-
-  const preview = useMemo(() => {
-    if (!state) return null;
-    const amount = tryParseAmount(values.amount ?? "") ?? 0n;
-    const asset = state.managedAsset;
-    return previewDraft(
-      state,
-      address ?? undefined,
-      { recipient: values.recipient ?? "", amount, departmentId: values.departmentId ?? "" },
-      { amount: (u) => `${formatAmount(u, { decimals: asset.decimals })} ${asset.code}` },
-    );
-  }, [state, address, values.amount, values.recipient, values.departmentId]);
-
-  if (!state) return <Skeleton className="h-[480px]" />;
-
-  const asset = state.managedAsset;
-  const { policy } = state;
-  const canPropose = can(me, "propose");
-
-  const onSubmit = (v: ProposalFormValues) => {
-    const amount = tryParseAmount(v.amount)!;
-    const dept = policy.departments.find((d) => d.id === v.departmentId);
-    const recipientLabel = policy.allowlist.find((a) => a.address === v.recipient)?.label;
-    run({
-      title: "Submit payment proposal",
-      description: "This records the proposal on-chain. No funds move until it is approved and executed.",
-      summary: (
-        <TxSummary
-          rows={[
-            ["Title", v.title],
-            ["Amount", `${formatAmount(amount, { decimals: asset.decimals })} ${asset.code}`],
-            ["Recipient", `${recipientLabel ? `${recipientLabel} · ` : ""}${shortAddress(v.recipient, 6)}`],
-            ["Department", dept?.name],
-            ["Approvals needed", String(preview?.required ?? "—")],
-            ["Approval window", fmtTtl(policy.approvalTtlSeconds)],
-          ]}
-        />
-      ),
-      confirmLabel: "Sign & submit",
-      treasuryId: id,
-      successMessage: "Proposal submitted",
-      action: (ctx) =>
-        getDataSource().proposePayment(
-          id,
-          {
-            title: v.title,
-            description: v.description || undefined,
-            recipient: v.recipient,
-            amount,
-            departmentId: v.departmentId,
-          },
-          ctx,
-        ),
-      onSuccess: (res) => router.push(`/t/${id}/proposals/${res.value}`),
-    });
-  };
+  if (!view) return <Skeleton className="h-[480px]" />;
+  const canPropose = !!me && hasRole(me.roles, "Proposer");
 
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-4 -ml-2">
         <Link href={`/t/${id}/proposals`}>
-          <ArrowLeft aria-hidden /> Approvals
+          <ArrowLeft aria-hidden /> Proposals
         </Link>
       </Button>
       <PageHeader
-        title="New payment proposal"
-        description="Propose a payment from the treasury. The contract enforces the current spending policy; the preview on the right shows what it will check."
+        title="Propose a payment"
+        description="Say who to pay and why. Members approve it before any money moves."
       />
-
       {!address ? (
         <Alert className="mb-6">
           <Info aria-hidden />
-          <AlertTitle>Connect a wallet to submit</AlertTitle>
+          <AlertTitle>Connect a wallet to propose</AlertTitle>
           <AlertDescription>
-            You can fill in the form, but the proposal must be signed by a member with the proposer or admin role.
-            <Button size="sm" className="mt-2 w-fit" onClick={() => setConnectDialogOpen(true)}>
+            You can fill in the form, but a member who is a proposer has to sign it.
+            <Button size="sm" className="mt-2 flex w-fit" onClick={() => setConnectDialogOpen(true)}>
               Connect wallet
             </Button>
           </AlertDescription>
@@ -121,36 +57,85 @@ export function NewProposalView() {
         !canPropose && (
           <Alert className="mb-6" variant="destructive">
             <ShieldAlert aria-hidden />
-            <AlertTitle>Your wallet can&apos;t propose payments</AlertTitle>
-            <AlertDescription>Ask a treasury admin to grant you the proposer role.</AlertDescription>
+            <AlertTitle>You can&apos;t propose payments here</AlertTitle>
+            <AlertDescription>Only members with the proposer role can. Ask one of them to propose it.</AlertDescription>
           </Alert>
         )
       )}
-
-      <div className="grid gap-6 lg:grid-cols-5">
-        <ProposalFormCard
-          className="lg:col-span-3"
-          form={form}
-          state={state}
-          formId="proposal-form"
-          onSubmit={form.handleSubmit(onSubmit)}
-        />
-
-        <div className="space-y-4 lg:col-span-2">
-          <PolicyPreviewCard
-            state={state}
-            preview={preview}
-            hasRecipient={!!values.recipient}
-            formId="proposal-form"
-            submitDisabled={
-              !address ||
-              !canPropose ||
-              form.formState.isSubmitting ||
-              (preview ? !preview.canSubmit && !!values.recipient : false)
-            }
-          />
-        </div>
-      </div>
+      {view.assets.length === 0 ? (
+        <Alert>
+          <Info aria-hidden />
+          <AlertTitle>This treasury can&apos;t pay anything yet</AlertTitle>
+          <AlertDescription>Its members first have to agree on payment rules for a token.</AlertDescription>
+        </Alert>
+      ) : (
+        <PaymentForm view={view} disabled={!canPropose} />
+      )}
     </>
+  );
+}
+
+function PaymentForm({ view, disabled }: { view: TreasuryView; disabled: boolean }) {
+  const { id } = view;
+  const names = useNames(id);
+  const propose = usePropose(view, names);
+  const decimalsOf = (token: string) => view.assets.find((a) => a.token === token)?.info.details?.decimals ?? 0;
+
+  const resolver: Resolver<PaymentValues> = (values, context, options) =>
+    zodResolver(paymentSchema(decimalsOf(values.token)))(values, context, options);
+  const form = useForm<PaymentValues>({
+    resolver,
+    defaultValues: {
+      title: "",
+      description: "",
+      token: view.assets[0].token,
+      recipient: "",
+      amount: "",
+      department: "",
+      days: String(defaultDays(view)),
+    },
+    mode: "onTouched",
+  });
+  const values = useWatch({ control: form.control }) as PaymentValues;
+
+  const toPayment = (v: PaymentValues) => ({
+    token: v.token,
+    to: v.recipient.trim(),
+    amount: tryParseAmount(v.amount, decimalsOf(v.token)) ?? 0n,
+    department: v.department === "" ? -1 : Number(v.department),
+  });
+  const draft = useMemo(() => {
+    const payment = toPayment(values);
+    if (payment.amount <= 0n) return undefined;
+    return { ...payment, to: isStellarAddress(payment.to) ? payment.to : "" };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toPayment only reads the view
+  }, [values, view]);
+
+  const onSubmit = (v: PaymentValues) =>
+    propose({
+      action: { type: "Payment", ...toPayment(v) },
+      title: v.title,
+      description: v.description,
+      days: Number(v.days),
+    });
+
+  const wait = draft && waitingPeriod(view, { type: "Payment", ...draft });
+  return (
+    <div className="grid gap-6 lg:grid-cols-5">
+      <ProposalFormCard
+        className="lg:col-span-3"
+        form={form}
+        view={view}
+        names={names}
+        token={values.token}
+        days={openDays(view.config.maxProposalTtl, wait)}
+        textShared={getBackend().records.shared}
+        formId="payment-form"
+        onSubmit={form.handleSubmit(onSubmit)}
+      />
+      <div className="lg:col-span-2">
+        <PaymentPreview view={view} names={names} payment={draft} formId="payment-form" disabled={disabled} />
+      </div>
+    </div>
   );
 }

@@ -3,25 +3,26 @@ import { cn } from "@/lib/utils";
 
 export function StepNav({ steps, current }: { steps: readonly string[]; current: number }) {
   return (
-    <nav aria-label="Progress" className="mb-8">
-      <ol className="flex items-center gap-2">
+    <nav aria-label="Progress" className="mb-6">
+      <p className="mb-2 text-sm sm:hidden" aria-hidden>
+        Step {current + 1} of {steps.length}: <span className="font-medium">{steps[current]}</span>
+      </p>
+      <ol className="flex gap-1.5 sm:gap-3">
         {steps.map((label, i) => (
-          <li key={label} className="flex flex-1 items-center gap-2">
+          <li
+            key={label}
+            aria-current={i === current ? "step" : undefined}
+            className={cn("flex-1 border-t-4 pt-2 text-sm", i <= current ? "border-primary" : "border-border")}
+          >
             <span
               className={cn(
-                "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-medium",
-                i < current && "border-primary bg-primary text-primary-foreground",
-                i === current && "border-primary text-primary",
-                i > current && "text-muted-foreground",
+                "sr-only items-center gap-1 sm:not-sr-only sm:flex",
+                i === current ? "font-medium" : "text-muted-foreground",
               )}
-              aria-current={i === current ? "step" : undefined}
             >
-              {i < current ? <Check className="size-3.5" aria-label="completed" /> : i + 1}
-            </span>
-            <span className={cn("hidden text-sm sm:inline", i === current ? "font-medium" : "text-muted-foreground")}>
               {label}
+              {i < current && <Check className="text-primary size-3.5" aria-label="done" />}
             </span>
-            {i < steps.length - 1 && <span className="bg-border h-px flex-1" aria-hidden />}
           </li>
         ))}
       </ol>

@@ -11,21 +11,29 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader } from "@/components/shared/page-header";
 import { RoleBadges } from "@/components/shared/role-badges";
 import { CopyButton } from "@/components/shared/copy-button";
-import { getDataSource } from "@/lib/data";
-import { findMember } from "@/lib/domain/policy";
-import type { OnChainTreasuryState, TreasuryMetadata } from "@/lib/domain/types";
 import { isContractAddress } from "@/lib/stellar/address";
-import { formatAmount } from "@/lib/domain/amount";
-import { isDemo } from "@/lib/config";
-import { demoContract } from "@/lib/data/demo/personas";
+import { config, isDemo } from "@/lib/config";
+import { SHARED_TESTNET_TREASURY } from "@/lib/contract/release";
+import type { TreasuryView } from "@/lib/contract/gateway";
+import { ORBIT } from "@/lib/demo/seed";
+import { getBackend } from "@/lib/treasury/backend";
+import { money, plural } from "@/lib/treasury/describe";
+import type { TreasuryInfo } from "@/lib/treasury/records";
+import { errorText } from "@/lib/treasury/status";
 import { useWallet } from "@/lib/wallet/wallet-provider";
+
+const example = isDemo
+  ? { id: ORBIT, name: "Orbit Grants Committee" }
+  : config.network === "testnet"
+    ? { id: SHARED_TESTNET_TREASURY, name: "the project's testnet treasury" }
+    : undefined;
 
 export function JoinView() {
   const { address, setConnectDialogOpen } = useWallet();
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [found, setFound] = useState<{ state: OnChainTreasuryState; meta?: TreasuryMetadata } | null>(null);
+  const [found, setFound] = useState<{ view: TreasuryView; info?: TreasuryInfo } | null>(null);
 
   const lookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,24 +46,23 @@ export function JoinView() {
     setError(null);
     setLoading(true);
     try {
-      const ds = getDataSource();
-      const state = await ds.getTreasuryState(id);
-      const meta = await ds.getTreasuryMetadata(id).catch(() => undefined);
-      setFound({ state, meta });
+      const { gateway, records } = getBackend();
+      const view = await gateway.getTreasury(id);
+      setFound({ view, info: await records.getInfo(id).catch(() => undefined) });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Lookup failed");
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }
   };
 
-  const member = found ? findMember(found.state, address) : undefined;
+  const member = found?.view.members.find((m) => m.address === address);
 
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader
-        title="Join a treasury"
-        description="Membership is granted on-chain by a treasury admin. Look up the contract to verify it and check whether your wallet has been added."
+        title="Open a treasury"
+        description="Look up a treasury by its address, and see whether you are a member."
       />
       <Card>
         <CardContent>
@@ -75,11 +82,11 @@ export function JoinView() {
               {error ? (
                 <FieldError>{error}</FieldError>
               ) : (
-                isDemo && (
+                example && (
                   <FieldDescription>
-                    Demo:{" "}
-                    <button type="button" className="underline" onClick={() => setInput(demoContract("orbit-grants"))}>
-                      use the Orbit Grants Committee address
+                    Just looking?{" "}
+                    <button type="button" className="underline" onClick={() => setInput(example.id)}>
+                      Use the address of {example.name}
                     </button>
                   </FieldDescription>
                 )
@@ -95,19 +102,24 @@ export function JoinView() {
       {found && (
         <Card className="mt-6">
           <CardHeader>
-            <CardTitle>{found.meta?.name ?? "Unnamed treasury"}</CardTitle>
+            <CardTitle>{found.info?.name ?? "Unnamed treasury"}</CardTitle>
             <CardDescription>
-              {found.state.members.length} members · policy v{found.state.policy.version} ·{" "}
-              {formatAmount(found.state.balances[0]?.amount ?? 0n)} {found.state.managedAsset.code}
+              {plural(found.view.members.length, "member")}
+              {found.view.assets.map((a) =>
+                a.balance === undefined ? "" : ` · ${money(found.view, a.token, a.balance)}`,
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent>
             {!address ? (
               <Alert>
                 <AlertTitle>Connect your wallet to check membership</AlertTitle>
-                <AlertDescription>
-                  <Button size="sm" className="mt-2 w-fit" onClick={() => setConnectDialogOpen(true)}>
+                <AlertDescription className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => setConnectDialogOpen(true)}>
                     Connect wallet
+                  </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/t/${found.view.id}`}>View read-only</Link>
                   </Button>
                 </AlertDescription>
               </Alert>
@@ -118,7 +130,7 @@ export function JoinView() {
                 <AlertDescription className="space-y-3">
                   <RoleBadges roles={member.roles} />
                   <Button asChild size="sm" className="w-fit">
-                    <Link href={`/t/${found.state.id}`}>
+                    <Link href={`/t/${found.view.id}`}>
                       Open treasury <ArrowRight aria-hidden />
                     </Link>
                   </Button>
@@ -130,15 +142,15 @@ export function JoinView() {
                 <AlertTitle>Your wallet isn&apos;t a member yet</AlertTitle>
                 <AlertDescription className="space-y-2">
                   <p>
-                    Send your address to a treasury admin. Once they add you on-chain, this treasury will appear in your
-                    list.
+                    Send your address to a member who can propose changes. Once the members approve adding you, this
+                    treasury shows up in your list.
                   </p>
                   <div className="bg-muted/40 flex items-center gap-2 rounded-md border px-2 py-1">
                     <code className="min-w-0 flex-1 text-xs break-all">{address}</code>
                     <CopyButton value={address} label="Copy your address" />
                   </div>
                   <Button asChild size="sm" variant="outline" className="w-fit">
-                    <Link href={`/t/${found.state.id}`}>View read-only</Link>
+                    <Link href={`/t/${found.view.id}`}>View read-only</Link>
                   </Button>
                 </AlertDescription>
               </Alert>

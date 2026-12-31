@@ -12,88 +12,123 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { PageHeader } from "@/components/shared/page-header";
 import { QueryError } from "@/components/shared/query-error";
 import { Stat } from "@/components/shared/stat";
+import { IncompleteHistory } from "@/components/shared/incomplete-history";
+import type { Address } from "@stellarsafe/sdk";
 import { formatAmount } from "@/lib/domain/amount";
 import { isDemo } from "@/lib/config";
 import { explorer } from "@/lib/stellar/network";
 import { downloadFile, fmtDateTime, fmtIso, toCsv } from "@/lib/format";
-import { useAddressLabel, useTransactions, useTreasuryId, useTreasuryState } from "@/lib/query/hooks";
+import { useHistory, useTreasury, useTreasuryId } from "@/lib/query/hooks";
+import { money, tokenDetails } from "@/lib/treasury/describe";
+import { useNames } from "@/lib/treasury/labels";
+import type { HistoryEntry } from "@/lib/treasury/records";
 import { cn } from "@/lib/utils";
 
 type Dir = "all" | "in" | "out";
 const PAGE = 25;
 
+interface Transfer {
+  id: string;
+  direction: "in" | "out";
+  at: number;
+  ledger?: number;
+  txHash?: string;
+  token: Address;
+  amount: bigint;
+  counterparty: Address;
+  proposalId?: bigint;
+  department?: number;
+}
+
+/** The events that moved money. */
+function transfers(entries: HistoryEntry[]): Transfer[] {
+  return entries.flatMap(({ event, ...entry }): Transfer[] => {
+    if (event.type === "deposited") {
+      const { token, amount, from } = event.data;
+      return [{ ...entry, direction: "in", token, amount, counterparty: from }];
+    }
+    if (event.type === "payment_executed") {
+      const { token, amount, to, proposalId, department } = event.data;
+      return [{ ...entry, direction: "out", token, amount, counterparty: to, proposalId, department }];
+    }
+    return [];
+  });
+}
+
 export function TransactionsView() {
   const id = useTreasuryId();
-  const txs = useTransactions(id);
-  const { data: state } = useTreasuryState(id);
-  const label = useAddressLabel(id);
+  const history = useHistory(id);
+  const { data: view } = useTreasury(id);
+  const names = useNames(id);
   const [dir, setDir] = useState<Dir>("all");
   const [limit, setLimit] = useState(PAGE);
 
-  const rows = useMemo(() => (txs.data ?? []).filter((t) => dir === "all" || t.direction === dir), [txs.data, dir]);
-  const totals = useMemo(() => {
-    let inflow = 0n;
-    let outflow = 0n;
-    for (const t of txs.data ?? []) {
-      if (t.direction === "in") inflow += t.amount;
-      else outflow += t.amount;
-    }
-    return { inflow, outflow };
-  }, [txs.data]);
+  const all = useMemo(() => history.data && transfers(history.data.entries), [history.data]);
+  const rows = useMemo(() => (all ?? []).filter((t) => dir === "all" || t.direction === dir), [all, dir]);
+  // Different tokens can't be added up, so the totals are for the treasury's first token.
+  const main = view?.assets[0]?.token;
+  const total = (direction: Transfer["direction"]) =>
+    (all ?? []).filter((t) => t.direction === direction && t.token === main).reduce((sum, t) => sum + t.amount, 0n);
 
-  const deptName = (d?: string) => state?.policy.departments.find((x) => x.id === d)?.name ?? d ?? "—";
+  // Anyone can send tokens straight to a contract. That raises the balance without telling the contract.
+  const balance = view?.assets[0]?.balance;
+  const unrecorded = history.data?.complete && balance !== undefined ? balance - total("in") + total("out") : 0n;
 
   const exportCsv = () => {
+    if (!view) return;
     downloadFile(
-      `stellarsafe-transactions-${id.slice(0, 8)}.csv`,
+      `stellarsafe-payments-${id.slice(0, 8)}.csv`,
       toCsv(
-        rows.map((t) => ({
-          timestamp_utc: fmtIso(t.at),
-          direction: t.direction,
-          amount: formatAmount(t.amount, { decimals: t.asset.decimals, grouping: false, maxFraction: 7 }),
-          asset: t.asset.code,
-          counterparty: t.counterparty,
-          counterparty_label: label(t.counterparty),
-          proposal_id: t.proposalId,
-          department: t.departmentId ? deptName(t.departmentId) : undefined,
-          ledger: t.ledger,
-          tx_hash: t.txHash,
-        })),
+        rows.map((t) => {
+          const details = tokenDetails(view, t.token);
+          return {
+            timestamp_utc: fmtIso(t.at),
+            direction: t.direction,
+            // Without the token's decimals, the only honest number is the raw one.
+            amount: details
+              ? formatAmount(t.amount, { decimals: details.decimals, grouping: false, maxFraction: details.decimals })
+              : undefined,
+            amount_smallest_unit: t.amount.toString(),
+            asset: details?.symbol,
+            token_contract: t.token,
+            counterparty: t.counterparty,
+            counterparty_name: names.known(t.counterparty),
+            proposal_id: t.proposalId?.toString(),
+            department: t.department === undefined ? undefined : names.department(t.department),
+            ledger: t.ledger,
+            tx_hash: t.txHash,
+          };
+        }),
       ),
     );
   };
 
-  const asset = state?.managedAsset;
-
   return (
     <>
       <PageHeader
-        title="Transactions"
-        description="Every executed payment and deposit, indexed from contract events. Each row links to its on-chain transaction."
+        title="Payments and deposits"
+        description="All the money that went in and out of this treasury."
         actions={
-          <Button variant="outline" onClick={exportCsv} disabled={rows.length === 0}>
+          <Button variant="outline" onClick={exportCsv} disabled={!view || rows.length === 0}>
             <Download aria-hidden /> Export CSV
           </Button>
         }
       />
 
-      {asset && (
+      {view && main && (
         <div className="mb-6 grid gap-4 sm:grid-cols-3">
-          <Stat
-            label="Total received"
-            icon={ArrowDownLeft}
-            value={`${formatAmount(totals.inflow, { decimals: asset.decimals, maxFraction: 0 })}`}
-            hint={asset.code}
-          />
-          <Stat
-            label="Total paid out"
-            icon={ArrowUpRight}
-            value={`${formatAmount(totals.outflow, { decimals: asset.decimals, maxFraction: 0 })}`}
-            hint={asset.code}
-          />
-          <Stat label="Transactions" icon={Receipt} value={txs.data?.length ?? "—"} hint="All time" />
+          <Stat label="Deposited" icon={ArrowDownLeft} value={money(view, main, total("in"))} />
+          <Stat label="Paid out" icon={ArrowUpRight} value={money(view, main, total("out"))} />
+          <Stat label="Payments and deposits" icon={Receipt} value={all?.length ?? "—"} />
         </div>
       )}
+      {view && main && unrecorded > 0n && (
+        <p className="text-muted-foreground mb-4 text-sm">
+          The treasury also received {money(view, main, unrecorded)} sent straight to its address. Those transfers
+          don&apos;t go through the contract, so they are not listed here.
+        </p>
+      )}
+      {history.data && !history.data.complete && <IncompleteHistory />}
 
       <div className="mb-4">
         <ToggleGroup
@@ -109,12 +144,12 @@ export function TransactionsView() {
         </ToggleGroup>
       </div>
 
-      {txs.error ? (
-        <QueryError error={txs.error} retry={() => txs.refetch()} />
+      {history.error ? (
+        <QueryError error={history.error} retry={() => history.refetch()} />
       ) : (
         <Card className="py-0">
           <CardContent className="px-0">
-            {!txs.data ? (
+            {!all || !view ? (
               <div className="space-y-3 p-4">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <Skeleton key={i} className="h-10" />
@@ -126,8 +161,8 @@ export function TransactionsView() {
                   <EmptyMedia variant="icon">
                     <Receipt />
                   </EmptyMedia>
-                  <EmptyTitle>No transactions yet</EmptyTitle>
-                  <EmptyDescription>Deposits and executed payments will appear here.</EmptyDescription>
+                  <EmptyTitle>No payments yet</EmptyTitle>
+                  <EmptyDescription>Deposits and payments will show up here.</EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : (
@@ -156,7 +191,7 @@ export function TransactionsView() {
                               <ArrowUpRight className="text-muted-foreground size-4 shrink-0" aria-label="Outgoing" />
                             )}
                             <span className="min-w-0">
-                              <span className="block truncate font-medium">{label(t.counterparty)}</span>
+                              <span className="block truncate font-medium">{names.address(t.counterparty)}</span>
                               <span className="text-muted-foreground block font-mono text-xs">
                                 {t.counterparty.slice(0, 6)}…{t.counterparty.slice(-4)}
                               </span>
@@ -164,18 +199,18 @@ export function TransactionsView() {
                           </span>
                         </TableCell>
                         <TableCell className="hidden lg:table-cell">
-                          {t.proposalId ? (
+                          {t.proposalId !== undefined ? (
                             <Link
                               href={`/t/${id}/proposals/${t.proposalId}`}
                               className="text-primary underline underline-offset-4"
                             >
-                              #{t.proposalId}
+                              #{t.proposalId.toString()}
                             </Link>
                           ) : (
                             <span className="text-muted-foreground">Deposit</span>
                           )}
-                          {t.departmentId && (
-                            <span className="text-muted-foreground"> · {deptName(t.departmentId)}</span>
+                          {t.department !== undefined && (
+                            <span className="text-muted-foreground"> · {names.department(t.department)}</span>
                           )}
                         </TableCell>
                         <TableCell
@@ -185,11 +220,12 @@ export function TransactionsView() {
                           )}
                         >
                           {t.direction === "in" ? "+" : "−"}
-                          {formatAmount(t.amount, { decimals: t.asset.decimals })}{" "}
-                          <span className="text-muted-foreground text-xs">{t.asset.code}</span>
+                          {money(view, t.token, t.amount)}
                         </TableCell>
                         <TableCell className="hidden pr-4 text-right md:table-cell">
-                          {isDemo ? (
+                          {!t.txHash ? (
+                            <span className="text-muted-foreground text-xs">Not available</span>
+                          ) : isDemo ? (
                             <span className="text-muted-foreground font-mono text-xs" title={t.txHash}>
                               {t.txHash.slice(0, 10)}…
                             </span>
